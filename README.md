@@ -95,6 +95,12 @@ Requirements: **Python 3.8+ and Git.** That's it. An AI coding agent is
 optional (the demo runs without one); the optional MCP server is the only part
 that needs a `pip install`.
 
+> **macOS / Linux:** the commands below use `python`. If that is missing or
+> points to Python 2 on your system, use `python3` instead
+> (e.g. `python3 scripts/run_demo.py`). prune-guard runs on Windows, macOS and
+> Linux; `--verify` commands run in your platform's shell (`cmd.exe` on
+> Windows, `/bin/sh` elsewhere), so write them for that shell.
+
 ### 1. Watch the guard work (no agent needed)
 
 ```bash
