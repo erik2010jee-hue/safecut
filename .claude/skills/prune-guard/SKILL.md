@@ -1,0 +1,163 @@
+---
+name: prune-guard
+description: Safely remove dead, duplicated and redundant code from a repository, one verified commit at a time with automatic rollback. Use when the user asks to clean up, prune, declutter or de-duplicate a codebase, remove dead code or unused imports, or "make the repo leaner" without breaking the build.
+---
+
+# prune-guard
+
+You are cleaning a repository **without ever leaving it broken**. Every change
+is small, verified on its own and committed on its own. A change that fails
+verification is rolled back automatically and recorded — never "fixed forward".
+
+The runner `atomic_step.py` enforces this. Find it in the first location that
+exists and call it `$RUNNER` below:
+
+1. `.claude/skills/prune-guard/scripts/atomic_step.py`
+2. `scripts/atomic_step.py`
+3. `$PRUNE_GUARD_HOME/scripts/atomic_step.py`
+
+Run it with `python` (or `python3`). It prints JSON; read the `status` field.
+
+## Phase 0 — Preconditions
+
+1. Confirm this is a git repository with at least one commit, and that
+   `git status --porcelain` is empty. If it is not, **stop** and ask the user to
+   commit or stash first. Never stash, commit or discard their work yourself.
+2. Determine the **verification command** — the fastest command that proves the
+   project still works. Look at `CLAUDE.md`, `README`, `package.json` scripts,
+   `Makefile`, `pyproject.toml`, `tox.ini`, CI workflows. Prefer
+   `tests + lint/typecheck`, e.g. `npm run lint && npm test`, `pytest -q`,
+   `python -m unittest discover -s tests`, `cargo test`, `go build ./... && go test ./...`.
+   If you cannot find one, ask the user. **No verification command, no pruning.**
+3. Make sure `.claude/skills/prune-guard/` is committed or ignored: the rollback
+   runs `git clean -fd`, which deletes untracked, non-ignored files.
+
+## Phase 1 — Initialise the session branch
+
+```bash
+python $RUNNER init --verify "<verification command>"
+```
+
+- `READY` → you are now on `prune/cleanup-<YYYY-MM-DD>` and the baseline is green.
+- `ERROR` → report the `reason` to the user and stop. A red baseline means the
+  project is already broken; pruning on top of it would make every step fail.
+
+## Phase 2 — Read-only audit
+
+Do **not** edit anything in this phase. Build an inventory first:
+`git ls-files`, entry points (CLI `main`, `bin` fields, `__main__`, routes,
+exported package API, plugin registries), and the test layout.
+
+Look for these candidate kinds:
+
+| Kind | How to find it | Default risk |
+|---|---|---|
+| Unused imports | linter (`ruff --select F401`, `eslint no-unused-vars`, `tsc --noUnusedLocals`, `go vet`) or manual check | LOW |
+| Unused private functions/classes/constants | definition with zero references in the whole repo (`grep -rn "\bname\b"`, LSP "find references") | LOW–MEDIUM |
+| Dead branches | `if False:`, `if DEBUG:` with a constant that is never set, code after `return`/`raise`, `#if 0`, always-true/false feature flags | LOW |
+| Duplicated helpers | two functions with the same body or behaviour; keep the better-placed one and repoint callers | MEDIUM |
+| Redundant wrappers | a function whose whole body is `return other(...)` with the same arguments | MEDIUM |
+| Restating comments | comments that paraphrase the next line (`# increment i` above `i += 1`); keep comments that explain *why* | LOW |
+| Commented-out code blocks | old code left in comments | LOW |
+| Unused files / modules | no import, no reference in config, build files or docs | MEDIUM |
+
+### Before calling anything "unused", rule out dynamic use
+
+Search for the **name as a string** and for dynamic dispatch, not only for
+direct calls:
+
+- `getattr`, `setattr`, `hasattr`, `globals()`, `locals()`, `vars()`, `__dict__`,
+  `importlib`, `__import__`, `eval`/`exec`;
+- string-built names: `f"handle_{x}"`, `"export_" + fmt`, `obj[name]`, `this[name]`,
+  `window[...]`, `require(variable)`, `import(variable)`, reflection APIs;
+- registries and decorators: `@app.route`, `@register`, `@pytest.fixture`,
+  entry points in `pyproject.toml`/`setup.cfg`/`package.json`, DI containers,
+  serializers, signal handlers, CLI command tables;
+- names listed in `__all__`, re-exported from `__init__`/`index` files, or
+  documented in the README — those are **public API**.
+
+If any of these could reach the symbol, either drop the candidate or raise its
+risk to **HIGH** and say why.
+
+### Risk levels
+
+- **LOW** — local, mechanical, cannot change behaviour (unused import, restating comment).
+- **MEDIUM** — touches call sites or deletes a whole private unit; behaviour should stay the same.
+- **HIGH** — changes or removes **public API** (exported names, CLI flags, HTTP
+  routes, config keys, anything in `__all__` or package exports), touches
+  dynamic dispatch, serialization formats, migrations or generated code, or
+  you are simply not sure. HIGH items need the user's explicit per-item approval.
+
+### Present the plan and wait
+
+Show the user a numbered plan and **stop until they confirm**:
+
+```
+| ID | Risk   | File                    | Change                                   | Evidence                        |
+|----|--------|-------------------------|------------------------------------------|---------------------------------|
+| C1 | LOW    | inventory/utils.py      | drop unused imports json, os, sys        | no references                   |
+| C3 | MEDIUM | inventory/helpers.py    | delete duplicate of utils.format_price   | identical body, 1 caller        |
+| C9 | HIGH   | inventory/exporters.py  | remove _export_csv()                     | no direct calls, but getattr in export() |
+```
+
+Order it LOW → MEDIUM → HIGH. Remember the number of files you audited and the
+number of candidates; the report needs them. Ask which HIGH items (if any) the
+user approves. Apply nothing until the user says go.
+
+## Phase 3 — Atomic edit loop
+
+For each approved candidate, in plan order:
+
+1. **Edit** only what this one candidate needs. One logical change, ideally one
+   to three files. Do not reformat, rename or "tidy" anything else.
+2. **Run the runner** — never commit or reset by hand:
+
+   ```bash
+   python $RUNNER step --verify "<verification command>" \
+       --message "prune: <what and why, imperative>" --risk <LOW|MEDIUM|HIGH> --id <C#>
+   ```
+
+   Add `--approved` only for a HIGH item the user approved explicitly.
+   If verification must run in a sub-directory, add `--cwd <dir>`.
+3. **Read the status**:
+   - `COMMITTED` — continue with the next candidate.
+   - `REVERTED` — the runner already restored the tree. Read `reason` and
+     `verify.output_tail`, tell the user in one line, mark the candidate as
+     skipped, and **move on**. Do not retry the same change, do not "fix
+     forward", do not edit tests to make it pass. If the failure reveals hidden
+     usage (dynamic dispatch, reflection), note it — it is valuable.
+   - `REJECTED` — a guard refused it (too many files, or HIGH without
+     `--approved`); the tree was rolled back. Split the change into smaller
+     candidates, or ask the user about the HIGH item.
+   - `NO_CHANGES` — your edit did not change anything; check the file.
+   - `ERROR` — a precondition failed and nothing was touched. Stop and report.
+4. Before the next candidate, re-check that it still makes sense: an earlier
+   commit may have changed its call sites.
+
+Hard rules for the loop:
+
+- Never have more than one candidate's edits uncommitted.
+- Never run `git commit`, `git reset`, `git clean`, `git stash` or `git push`
+  yourself during the loop — the runner owns git.
+- Never modify tests, CI config, lockfiles or the verification command to get a
+  step through.
+- Never touch `.claude/skills/prune-guard/` or `PRUNE_REPORT.md` in a step.
+- If three steps in a row are `REVERTED`, pause and ask the user whether the
+  plan is wrong.
+
+## Phase 4 — Report
+
+```bash
+python $RUNNER report --files-scanned <N> --candidates <M> --commit
+```
+
+This renders `PRUNE_REPORT.md` (files audited, steps attempted, commits, lines
+removed/added, every skipped step with its reason and output) and commits it on
+the prune branch. Optionally write a short `notes.md` (what you deliberately
+left alone and why, HIGH items awaiting a decision) and pass `--notes notes.md`
+— keep that file outside the repo or delete it after.
+
+Finish with a short summary to the user: branch name, commits made, lines
+removed, skipped steps and why, and how to review:
+`git log --oneline main..prune/cleanup-<date>`. **Do not merge or push** — the
+user reviews and merges.
