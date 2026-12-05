@@ -369,8 +369,15 @@ def repo_relative(git: Git, path: Optional[Path]) -> Optional[str]:
 
 
 def protected_paths(git: Git, report: Optional[Path]) -> List[str]:
+    """Repo-relative paths every git operation must skip.
+
+    An ignored report needs no exclusion -- git already skips it, and naming an
+    ignored path in an ``add`` pathspec makes git fail.
+    """
     rel = repo_relative(git, report)
-    return [rel] if rel else []
+    if not rel or git.ok("check-ignore", "-q", "--no-index", "--", rel):
+        return []
+    return [rel]
 
 
 # --------------------------------------------------------------------------- #
@@ -700,8 +707,11 @@ def cmd_step(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
     result = run_verification(args.verify, Path(args.cwd).resolve(), args.timeout)
     entry["verify"] = _summarize_verification(result, args.tail_lines)
 
-    git.stage_all(excludes)
-    rows = git.numstat("--cached", excludes=excludes)
+    try:
+        git.stage_all(excludes)
+        rows = git.numstat("--cached", excludes=excludes)
+    except GuardError as exc:
+        return finish("REVERTED", f"staging failed: {exc}")
     entry.update(
         files_changed=len(rows),
         insertions=sum(r["added"] for r in rows),

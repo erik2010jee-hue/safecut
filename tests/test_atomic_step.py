@@ -143,6 +143,19 @@ class AtomicStepTests(unittest.TestCase):
         self.assertIn("timed out", out["reason"])
         self.assertEqual(self.status(), "?? PRUNE_REPORT.md")
 
+    def test_ignored_report_path_works(self):
+        self.write(".gitignore", "__pycache__/\nPRUNE_REPORT.md\n")
+        self.git("commit", "--quiet", "-am", "ignore report")
+        self.init()
+        self.write("lib.py", "def keep():\n    return 1\n")
+        code, out = self.run_tool("step", "--verify", CHECK_LIB, "-m", "prune: ok")
+        self.assertEqual((code, out["status"]), (0, "COMMITTED"), out)
+        self.write("lib.py", "")
+        code, out = self.run_tool("step", "--verify", CHECK_LIB, "-m", "prune: bad")
+        self.assertEqual((code, out["status"]), (1, "REVERTED"), out)
+        self.assertIn("prune: bad", self.read("PRUNE_REPORT.md"))
+        self.assertEqual(self.status(), "")
+
     def test_step_without_changes(self):
         self.init()
         code, out = self.run_tool("step", "--verify", PASS, "-m", "nothing")
