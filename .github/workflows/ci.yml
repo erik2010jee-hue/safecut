@@ -7,26 +7,45 @@ on:
 
 jobs:
   test:
+    name: test (${{ matrix.os }}, py${{ matrix.python }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.8", "3.13"]
+        include:
+          # Oldest supported Python, on runners that still ship it.
+          - { os: ubuntu-22.04, python: "3.8" }
+          - { os: windows-latest, python: "3.8" }
+          # Current Python on every OS.
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.13" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: Runner tests
+      - name: Unit tests (runner, installer, MCP bridge) -- no pip install
         run: python -m unittest discover -s tests -v
       - name: Demo project tests
         working-directory: examples/messy_demo
         run: python -m unittest discover -s tests
       - name: Scripted demo
         run: python scripts/run_demo.py
+      - name: Install into a fresh repo (all targets, twice)
+        shell: bash
+        run: |
+          repo="$RUNNER_TEMP/target-repo"
+          git init -q "$repo"
+          printf '# Existing rules\n' > "$repo/AGENTS.md"
+          python scripts/install.py "$repo" --target all
+          python scripts/install.py "$repo" --target all
+          test "$(grep -c 'prune-guard:begin' "$repo/AGENTS.md")" = 1
+          head -n 1 "$repo/AGENTS.md" | grep -q '# Existing rules'
+          python "$repo/.prune-guard/atomic_step.py" --version
 
   mcp:
+    name: mcp (optional server)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

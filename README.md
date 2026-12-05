@@ -6,27 +6,35 @@ the build is rolled back automatically — and written down.
 
 [![ci](https://img.shields.io/badge/ci-github%20actions-blue)](.github/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.8%2B-blue)
-![deps](https://img.shields.io/badge/runner%20dependencies-none-brightgreen)
+![deps](https://img.shields.io/badge/dependencies-zero-brightgreen)
 ![agents](https://img.shields.io/badge/works%20with-any%20AI%20coding%20agent-8A2BE2)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
+## Zero dependencies
+
+**All you need is Python 3 and Git.** No `pip install`, no Node, no server,
+no MCP. The runner is one standard-library Python file that gets copied into
+your repository; the instructions are plain Markdown. It works the same in a
+terminal, in CI, or driven by any agent that can run a shell command.
+
+```bash
+python scripts/install.py /path/to/repo --target all     # one command, any project
+```
+
 ## Works with any AI coding agent
 
-| Agent | How it picks up prune-guard | Install |
-|---|---|---|
-| **Claude Code** | skill `.claude/skills/prune-guard/SKILL.md` → `/prune-guard` | `--target claude` |
-| **Gemini CLI** | skill `.gemini/skills/prune-guard/SKILL.md` | `--target gemini` |
-| **Cursor** | rule `.cursor/rules/prune-guard.mdc` (agent-requested) | `--target cursor` |
-| **Codex CLI, GitHub Copilot, Windsurf, Jules, …** | `AGENTS.md` → `.agents/skills/prune-guard/SKILL.md` | `--target agents --agents-md` |
-| **Anything that speaks MCP** (Claude Desktop, VS Code, Cursor, Gemini CLI, …) | tools `prune_init` / `prune_step` / `prune_report` | [`mcp/server.py`](#mcp-server-optional) |
+| Agent | What it reads | Install with | Then |
+|---|---|---|---|
+| **Claude Code** | `.claude/skills/prune-guard/SKILL.md` + block in `CLAUDE.md` | `--target claude` | type `/prune-guard` |
+| **Gemini CLI** | `.gemini/skills/prune-guard/SKILL.md` + block in `AGENTS.md` | `--target gemini` | ask *"prune dead code"* |
+| **Cursor** | rule `.cursor/rules/prune-guard.mdc` (agent-requested) | `--target cursor` | ask *"prune dead code with prune-guard"* |
+| **Codex CLI, GitHub Copilot, Windsurf, Jules, …** | block in `AGENTS.md` → `.agents/skills/prune-guard/SKILL.md` | `--target agents` *(default)* | ask *"prune dead code"* |
+| **A web chat** (Claude.ai, ChatGPT, Gemini) | [`PROMPT.md`](PROMPT.md) — paste it, you run the tests | nothing | paste the prompt |
+| **MCP clients** *(optional)* | tools `prune_init` / `prune_step` / `prune_report` | [`mcp/server.py`](#mcp-server-optional) | call the tools |
 
-Two ways in, one set of guarantees:
-
-- **CLI** — the agent runs `python .prune-guard/atomic_step.py …` in its shell. Zero dependencies.
-- **MCP** — the agent calls typed tools; the server shells out to the very same runner.
-
-The protocol itself is plain Markdown ([`AGENTS.md`](AGENTS.md), [`SKILL.md`](.claude/skills/prune-guard/SKILL.md)),
-and the safety lives in the runner, not in any one agent's good behaviour.
+The protocol is the same everywhere ([`AGENTS.md`](AGENTS.md),
+[`SKILL.md`](.claude/skills/prune-guard/SKILL.md)), and the safety lives in the
+runner, not in any one agent's good behaviour.
 
 ---
 
@@ -83,9 +91,9 @@ step can be dropped with `git revert <sha>`.
 
 ## Quick start
 
-Requirements: `git`, Python 3.8+ (standard library only), and any AI coding
-agent for the interactive workflow. The MCP server additionally needs Python 3.10+
-and `pip install -r mcp/requirements.txt`.
+Requirements: **Python 3.8+ and Git.** That's it. An AI coding agent is
+optional (the demo runs without one); the optional MCP server is the only part
+that needs a `pip install`.
 
 ### 1. Watch the guard work (no agent needed)
 
@@ -110,30 +118,54 @@ claude        # or: gemini / codex / open the folder in Cursor or VS Code + Copi
 
 Then ask *"prune dead code in this repo"* (in Claude Code, `/prune-guard` works too).
 
-### 3. Use it on your own repository
+### 3. Install into any project — one command
 
 ```bash
-# pick one or more: claude | gemini | agents | cursor | all   (default: agents)
-python scripts/install.py /path/to/your/repo --target all --agents-md
+python scripts/install.py /path/to/your/repo --target all
 cd /path/to/your/repo
-git add .prune-guard .claude .gemini .agents .cursor AGENTS.md
-git commit -m "chore: add prune-guard"
+git add .prune-guard .agents .claude .gemini .cursor AGENTS.md CLAUDE.md
+git commit -m "chore: add prune-guard"     # the installer prints the exact paths it touched
 ```
 
-What gets installed:
+`--target` can be `agents` (default), `claude`, `gemini`, `cursor` or `all`,
+and may be repeated (`--target claude --target cursor`). What gets installed:
 
-| Path | Purpose |
-|---|---|
-| `.prune-guard/atomic_step.py` | the runner — installed **once**, shared by all agents |
-| `.claude/skills/prune-guard/SKILL.md` | Claude Code skill |
-| `.gemini/skills/prune-guard/SKILL.md` | Gemini CLI skill |
-| `.agents/skills/prune-guard/SKILL.md` | universal location for other agents |
-| `.cursor/rules/prune-guard.mdc` | Cursor rule generated from `SKILL.md` |
-| `AGENTS.md` block (`--agents-md`) | a short pointer for Codex, Copilot, Windsurf & co.; your own content is kept |
+| Target | Files | Context file |
+|---|---|---|
+| *(always)* | `.prune-guard/atomic_step.py` — the runner, installed **once** and shared | – |
+| `agents` | `.agents/skills/prune-guard/SKILL.md` | block appended to `AGENTS.md` |
+| `claude` | `.claude/skills/prune-guard/SKILL.md` | block appended to `CLAUDE.md` |
+| `gemini` | `.gemini/skills/prune-guard/SKILL.md` | block appended to `AGENTS.md` |
+| `cursor` | `.cursor/rules/prune-guard.mdc` (generated from `SKILL.md`) | – |
+
+**Your files are safe.** An existing `AGENTS.md` or `CLAUDE.md` is never
+overwritten: prune-guard appends one block between
+`<!-- prune-guard:begin -->` / `<!-- prune-guard:end -->` markers, keeps your
+line endings, and on later runs refreshes that block in place instead of adding
+another. Re-running the installer is idempotent (byte-for-byte), an installed
+skill you edited is only replaced with `--force`, and if anything is wrong
+nothing is written at all. Use `--no-context` to leave both files untouched.
 
 `SKILL.md` uses only the portable `name` + `description` frontmatter, which
-both Claude Code and Gemini CLI understand. Re-running the installer is safe;
-files you edited locally are only overwritten with `--force`.
+both Claude Code and Gemini CLI understand. If your Gemini CLI setup does not
+load `AGENTS.md`, add it to `context.fileName` in `.gemini/settings.json`.
+
+### 4. Run it in your agent
+
+| Agent | How to start |
+|---|---|
+| Claude Code | `/prune-guard` (or just ask) |
+| Gemini CLI | `gemini`, then *"prune dead code in this repo with prune-guard"* |
+| Cursor | Agent chat: *"prune dead code with prune-guard"* |
+| Codex CLI / Copilot / Windsurf | *"prune dead code in this repo"* |
+| No agent | run the three runner commands yourself (below) |
+
+### 5. No terminal at all? Use the web-chat prompt
+
+[`PROMPT.md`](PROMPT.md) is a copy-paste prompt for Claude.ai, ChatGPT or
+Gemini. The assistant follows the same protocol — audit, risk-rated plan, one
+change per message — and *you* apply each change, run your tests and answer
+`PASS` or `FAIL`. A `FAIL` means "undo and move on", exactly like the runner.
 
 > **Why commit before the first cleanup?** A rollback runs `git clean -fd`, which removes
 > untracked, non-ignored files. `init` refuses to start on a dirty tree for the
@@ -195,6 +227,9 @@ Useful options for `step`:
 | `--report PATH` | `PRUNE_REPORT.md` | re-rendered after every step; `none` disables |
 
 ## MCP server (optional)
+
+> Not needed for anything above — skip this section unless your client prefers
+> MCP tools over shell commands.
 
 [`mcp/server.py`](mcp/server.py) wraps the runner as MCP tools, so any
 MCP-capable client can drive a cleanup without shell access to the CLI. The
@@ -285,11 +320,12 @@ verification output.
 prune-guard/
 ├── AGENTS.md                          # protocol + rules for every agent (single source of truth)
 ├── CLAUDE.md                          # imports AGENTS.md, adds Claude Code specifics
+├── PROMPT.md                          # copy-paste prompt for web chats (no terminal needed)
 ├── .claude/skills/prune-guard/
 │   └── SKILL.md                       # the detailed workflow, portable name/description frontmatter
 ├── scripts/
 │   ├── atomic_step.py                 # the runner: init / step / report (stdlib only)
-│   ├── install.py                     # install for claude | gemini | agents | cursor | all
+│   ├── install.py                     # install into any repo: agents | claude | gemini | cursor | all
 │   └── run_demo.py                    # scripted end-to-end demo in a sandbox
 ├── mcp/
 │   ├── server.py                      # optional FastMCP layer: prune_init / prune_step / prune_report

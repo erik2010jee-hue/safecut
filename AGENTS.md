@@ -16,7 +16,8 @@ back (`git reset --hard HEAD && git clean -fd`) on failure.
 | Path | What it is |
 |---|---|
 | `scripts/atomic_step.py` | The runner: `init` / `step` / `report`. Python 3.8+, standard library only. |
-| `scripts/install.py` | Installs the skill/rules and runner into another repo (`--target claude\|gemini\|agents\|cursor\|all`). |
+| `scripts/install.py` | Installs the runner (`.prune-guard/atomic_step.py`) and skill/rules into another repo (`--target agents\|claude\|gemini\|cursor\|all`); appends a block to that repo's `AGENTS.md` / `CLAUDE.md`, never overwrites them. |
+| `PROMPT.md` | Copy-paste prompt for web chats (no terminal): same protocol, the user runs the checks. |
 | `scripts/run_demo.py` | Scripted end-to-end demo in a sandbox copy of `examples/messy_demo`. |
 | `.claude/skills/prune-guard/SKILL.md` | The cleanup workflow (portable `name` + `description` frontmatter). |
 | `mcp/` | Optional MCP server exposing `prune_init`, `prune_step`, `prune_report`. |

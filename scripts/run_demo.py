@@ -126,7 +126,7 @@ def build_sandbox(target: Path) -> Path:
     git(target, "config", "user.email", "demo@prune-guard.invalid")
     git(target, "config", "commit.gpgsign", "false")
     git(target, "config", "core.autocrlf", "false")
-    install(target, ["all"], agents_md=True)
+    install(target, ["all"])
     git(target, "add", "-A")
     git(target, "commit", "--quiet", "-m", "messy demo: initial state")
     return target
