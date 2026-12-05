@@ -48,7 +48,7 @@ class AtomicStepTests(unittest.TestCase):
     def write(self, rel: str, text: str) -> None:
         path = self.repo / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8", newline="\n")
+        path.write_bytes(text.encode("utf-8"))
 
     def read(self, rel: str) -> str:
         return (self.repo / rel).read_text(encoding="utf-8")

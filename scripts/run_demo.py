@@ -141,7 +141,7 @@ def apply(sandbox: Path, step: Step) -> None:
         text = path.read_text(encoding="utf-8")
         if old not in text:
             raise SystemExit(f"demo script out of date: {rel!r} has no {old[:40]!r}")
-        path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+        path.write_bytes(text.replace(old, new).encode("utf-8"))
 
 
 def runner(sandbox: Path, *args: str) -> dict:

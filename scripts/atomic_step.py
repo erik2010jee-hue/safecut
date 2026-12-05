@@ -536,7 +536,7 @@ def write_report(git: Git, branch: str, session: Session, report: Optional[Path]
         return None
     text, stats = render_report(git, branch, session.meta(), session.entries(), excludes)
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(text, encoding="utf-8", newline="\n")
+    report.write_bytes(text.encode("utf-8"))  # LF on every OS; write_text(newline=) needs 3.10
     return stats
 
 
