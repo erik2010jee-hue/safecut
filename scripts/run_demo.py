@@ -29,7 +29,7 @@ from install import install  # noqa: E402
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEMO_SOURCE = PROJECT_ROOT / "examples" / "messy_demo"
 GIT = os.environ.get("PRUNE_GUARD_GIT", "git")
-RUNNER = Path(".claude") / "skills" / "prune-guard" / "scripts" / "atomic_step.py"
+RUNNER = Path(".prune-guard") / "atomic_step.py"
 
 Edit = Tuple[str, str, str]  # (file, old text, new text); old == "<delete>" removes the file
 
@@ -126,7 +126,7 @@ def build_sandbox(target: Path) -> Path:
     git(target, "config", "user.email", "demo@prune-guard.invalid")
     git(target, "config", "commit.gpgsign", "false")
     git(target, "config", "core.autocrlf", "false")
-    install(target)
+    install(target, ["all"], agents_md=True)
     git(target, "add", "-A")
     git(target, "commit", "--quiet", "-m", "messy demo: initial state")
     return target
@@ -164,8 +164,11 @@ def main() -> int:
     print(f"sandbox: {sandbox}")
 
     if args.setup_only:
-        print(f"\nThe sandbox is a git repo with the prune-guard skill installed. Try:\n"
-              f"  cd \"{sandbox}\"\n  claude\n  > /prune-guard  (verification: {verify})")
+        print(f"\nThe sandbox is a git repo with prune-guard installed for every agent\n"
+              f"(Claude Code, Gemini CLI, Cursor, and AGENTS.md for Codex/Copilot/Windsurf).\n"
+              f"  cd \"{sandbox}\"\n"
+              f"  claude    # or: gemini / codex / open the folder in Cursor\n"
+              f"  > prune dead code in this repo   (verification: {verify})")
         return 0
 
     ready = runner(sandbox, "init", "--verify", verify)

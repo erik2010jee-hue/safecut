@@ -1,0 +1,81 @@
+# AGENTS.md — prune-guard
+
+Instructions for any AI coding agent (Codex CLI, Gemini CLI, Cursor, Windsurf,
+GitHub Copilot, Claude Code, …) working in this repository or using
+prune-guard to clean up another one. Claude-specific tips live in `CLAUDE.md`;
+the detailed step-by-step workflow lives in
+`.claude/skills/prune-guard/SKILL.md`.
+
+## Project overview
+
+prune-guard removes dead, duplicated and redundant code **one verified commit
+at a time**. An agent proposes and makes edits; the runner
+`scripts/atomic_step.py` verifies each edit, commits it on success and rolls it
+back (`git reset --hard HEAD && git clean -fd`) on failure.
+
+| Path | What it is |
+|---|---|
+| `scripts/atomic_step.py` | The runner: `init` / `step` / `report`. Python 3.8+, standard library only. |
+| `scripts/install.py` | Installs the skill/rules and runner into another repo (`--target claude\|gemini\|agents\|cursor\|all`). |
+| `scripts/run_demo.py` | Scripted end-to-end demo in a sandbox copy of `examples/messy_demo`. |
+| `.claude/skills/prune-guard/SKILL.md` | The cleanup workflow (portable `name` + `description` frontmatter). |
+| `mcp/` | Optional MCP server exposing `prune_init`, `prune_step`, `prune_report`. |
+| `examples/messy_demo/` | Intentionally messy fixture. **Do not clean it up** — the clutter is the point. |
+| `tests/` | unittest suite. |
+
+## Setup and test commands
+
+```bash
+python -m unittest discover -s tests -v                          # full suite (needs git)
+cd examples/messy_demo && python -m unittest discover -s tests   # demo fixture
+python scripts/run_demo.py                                       # end-to-end demo
+pip install -r mcp/requirements.txt                              # only for the MCP server
+```
+
+Run the full suite before every commit. All tests must pass.
+
+## Cleanup protocol (mandatory for any prune / dead-code task)
+
+The runner is `scripts/atomic_step.py` in this repo, or `.prune-guard/atomic_step.py`
+in a repo where prune-guard was installed. Over MCP, use the `prune_init`,
+`prune_step` and `prune_report` tools instead — same rules.
+
+1. **Preconditions.** Clean working tree (`git status --porcelain` empty) and a
+   known verification command (tests + lint/build). If either is missing, stop
+   and ask the user. Never stash, commit or discard the user's work yourself.
+2. **Branch.** `python <runner> init --verify "<cmd>"` — checks the baseline is
+   green and creates `prune/cleanup-<YYYY-MM-DD>`. Never work on `main`.
+3. **Read-only audit.** Edit nothing. Find unused imports, unused private
+   functions, dead branches, duplicated helpers, pass-through wrappers,
+   comments that restate code, commented-out code, unused files. Before calling
+   anything unused, search for dynamic use: `getattr`/reflection, string-built
+   names, registries, decorators, entry points, `__all__` / package exports.
+4. **Plan with risk levels** — present a table (ID, risk, file, change,
+   evidence) and **wait for the user's approval**:
+   - `LOW` — mechanical, cannot change behaviour;
+   - `MEDIUM` — deletes private units or repoints call sites;
+   - `HIGH` — public API (exports, CLI flags, routes, config keys, serialized
+     formats), dynamic dispatch, or uncertain. Needs explicit per-item approval.
+5. **Atomic loop.** For each approved candidate: edit only that candidate, then
+   `python <runner> step --verify "<cmd>" --message "prune: …" --risk <LEVEL> --id <C#>`
+   (`--approved` only for user-approved HIGH items). Read `status`:
+   `COMMITTED` → next; `REVERTED` → note the reason, move on, never fix forward;
+   `REJECTED` → split the change or ask; `ERROR` → stop and report.
+6. **Report.** `python <runner> report --files-scanned <N> --candidates <M> --commit`
+   writes and commits `PRUNE_REPORT.md`. Summarize for the user. Never push or merge.
+
+### Hard rules
+
+- At most **one candidate's edits** uncommitted at any time; no bulk or repo-wide edits.
+- The runner owns git during a cleanup: never `git commit`/`reset`/`clean`/`stash`/`push` by hand.
+- Never modify tests, CI, lockfiles or the verification command to get a step through.
+- Never edit prune-guard's own files (`.prune-guard/`, skill/rule files, `PRUNE_REPORT.md`) in a step.
+- Changing public API without marking it `HIGH` is forbidden.
+- Three `REVERTED` steps in a row → pause and ask the user.
+
+## Code style (for changes to prune-guard itself)
+
+- `scripts/atomic_step.py` stays a single file with **no third-party imports**; the MCP layer is the only place allowed to depend on `mcp`.
+- Type hints, small functions, Python 3.8 compatible; no comments that restate the code.
+- Every behaviour change needs a test under `tests/`.
+- Commit messages: imperative, `area: what and why` (e.g. `runner: roll back when staging fails`).

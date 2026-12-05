@@ -12,11 +12,15 @@ verification is rolled back automatically and recorded — never "fixed forward"
 The runner `atomic_step.py` enforces this. Find it in the first location that
 exists and call it `$RUNNER` below:
 
-1. `.claude/skills/prune-guard/scripts/atomic_step.py`
-2. `scripts/atomic_step.py`
+1. `.prune-guard/atomic_step.py` (where `scripts/install.py` puts it)
+2. `scripts/atomic_step.py` (inside the prune-guard repository itself)
 3. `$PRUNE_GUARD_HOME/scripts/atomic_step.py`
 
 Run it with `python` (or `python3`). It prints JSON; read the `status` field.
+
+If the **prune-guard MCP server** is connected, you may call its tools instead
+of the CLI: `prune_init` ≙ `init`, `prune_step` ≙ `step`, `prune_report` ≙
+`report` (pass the repository path as `repo`). The protocol is identical.
 
 ## Phase 0 — Preconditions
 
@@ -29,8 +33,9 @@ Run it with `python` (or `python3`). It prints JSON; read the `status` field.
    `tests + lint/typecheck`, e.g. `npm run lint && npm test`, `pytest -q`,
    `python -m unittest discover -s tests`, `cargo test`, `go build ./... && go test ./...`.
    If you cannot find one, ask the user. **No verification command, no pruning.**
-3. Make sure `.claude/skills/prune-guard/` is committed or ignored: the rollback
-   runs `git clean -fd`, which deletes untracked, non-ignored files.
+3. Make sure prune-guard's own files (`.prune-guard/` and the skill/rule files)
+   are committed or ignored: the rollback runs `git clean -fd`, which deletes
+   untracked, non-ignored files.
 
 ## Phase 1 — Initialise the session branch
 
@@ -141,7 +146,8 @@ Hard rules for the loop:
   yourself during the loop — the runner owns git.
 - Never modify tests, CI config, lockfiles or the verification command to get a
   step through.
-- Never touch `.claude/skills/prune-guard/` or `PRUNE_REPORT.md` in a step.
+- Never touch prune-guard's own files (`.prune-guard/`, skill/rule files) or
+  `PRUNE_REPORT.md` in a step.
 - If three steps in a row are `REVERTED`, pause and ask the user whether the
   plan is wrong.
 

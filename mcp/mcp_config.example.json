@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "prune-guard": {
+      "command": "python",
+      "args": ["/absolute/path/to/prune-guard/mcp/server.py"],
+      "env": {
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}

@@ -25,3 +25,14 @@ jobs:
         run: python -m unittest discover -s tests
       - name: Scripted demo
         run: python scripts/run_demo.py
+
+  mcp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r mcp/requirements.txt
+      - name: MCP tests (FastMCP registration included)
+        run: python -m unittest tests.test_mcp -v
