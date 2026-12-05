@@ -1,6 +1,6 @@
 # messy_demo
 
-A deliberately cluttered mini-project for trying prune-guard. The tests use
+A deliberately cluttered mini-project for trying safecut. The tests use
 only `unittest`, so nothing needs to be installed:
 
 ```bash
@@ -20,5 +20,5 @@ python -m unittest discover -s tests
 | `inventory/exporters.py` | `_export_csv()` / `_export_json()` look unused… | **no** – `export()` finds them with `getattr` |
 
 The last row is the trap: a static "find references" pass sees no callers, but
-removing `_export_csv` breaks `test_csv_export`. prune-guard's runner catches
+removing `_export_csv` breaks `test_csv_export`. safecut's runner catches
 the failure and rolls the step back automatically.

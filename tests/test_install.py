@@ -17,15 +17,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import install  # noqa: E402
 
-SKILL = ROOT / ".claude" / "skills" / "prune-guard" / "SKILL.md"
+SKILL = ROOT / ".claude" / "skills" / "safecut" / "SKILL.md"
 RUNNER = ROOT / "scripts" / "atomic_step.py"
 
 # target -> files that must exist afterwards (besides the shared runner)
 EXPECTED = {
-    "agents": {".agents/skills/prune-guard/SKILL.md", "AGENTS.md"},
-    "claude": {".claude/skills/prune-guard/SKILL.md", "CLAUDE.md"},
-    "gemini": {".gemini/skills/prune-guard/SKILL.md", "AGENTS.md"},
-    "cursor": {".cursor/rules/prune-guard.mdc"},
+    "agents": {".agents/skills/safecut/SKILL.md", "AGENTS.md"},
+    "claude": {".claude/skills/safecut/SKILL.md", "CLAUDE.md"},
+    "gemini": {".gemini/skills/safecut/SKILL.md", "AGENTS.md"},
+    "cursor": {".cursor/rules/safecut.mdc"},
 }
 
 
@@ -43,7 +43,7 @@ class InstallTestCase(unittest.TestCase):
         self.repo = self.make_repo()
 
     def make_repo(self) -> Path:
-        repo = Path(tempfile.mkdtemp(prefix="prune-guard-install-")).resolve()
+        repo = Path(tempfile.mkdtemp(prefix="safecut-install-")).resolve()
         self.addCleanup(shutil.rmtree, repo, ignore_errors=True)
         (repo / ".git").mkdir()  # install() only needs the repo-root marker
         return repo
@@ -86,7 +86,7 @@ class TargetTests(InstallTestCase):
         self.assertEqual(installed.read_text(encoding="utf-8"), RUNNER.read_text(encoding="utf-8"))
         out = subprocess.run([sys.executable, str(installed), "--version"],
                              stdout=subprocess.PIPE, text=True, check=True).stdout
-        self.assertIn("prune-guard", out)
+        self.assertIn("safecut", out)
 
     def test_skill_targets_get_the_same_skill_md(self):
         install.install(self.repo, ["agents", "claude", "gemini"])
@@ -96,7 +96,7 @@ class TargetTests(InstallTestCase):
 
     def test_cursor_rule_is_valid_mdc(self):
         install.install(self.repo, ["cursor"])
-        meta, body = install.parse_frontmatter(self.read(".cursor/rules/prune-guard.mdc"))
+        meta, body = install.parse_frontmatter(self.read(".cursor/rules/safecut.mdc"))
         self.assertEqual(set(meta), {"description", "globs", "alwaysApply"})
         self.assertEqual(meta["alwaysApply"], "false")
         self.assertTrue(meta["description"])
@@ -108,7 +108,7 @@ class TargetTests(InstallTestCase):
         agents, claude = self.read("AGENTS.md"), self.read("CLAUDE.md")
         self.assertIn(install.TARGETS["agents"], agents)   # universal skill wins over .gemini
         self.assertIn(install.TARGETS["claude"], claude)
-        self.assertIn("/prune-guard", claude)
+        self.assertIn("/safecut", claude)
         for text in (agents, claude):
             self.assertIn(f"python {install.RUNNER_DEST} init --verify", text)
             self.assertIn(f"python {install.RUNNER_DEST} step --verify", text)

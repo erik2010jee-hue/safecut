@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""prune-guard MCP server (stdio transport).
+"""safecut MCP server (stdio transport).
 
     pip install -r mcp/requirements.txt
     python mcp/server.py
 
 Exposes the runner as three tools -- ``prune_init``, ``prune_step``,
-``prune_report`` -- plus a ``prune_guard_workflow`` prompt with the full
+``prune_report`` -- plus a ``safecut_workflow`` prompt with the full
 protocol. The agent still edits files with its own tools; these tools only
 verify, commit, roll back and report. All logic lives in ``prune_tools.py``
 (standard library only); this file is the thin MCP layer.
@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import prune_tools  # noqa: E402
 
 INSTRUCTIONS = (
-    "prune-guard removes dead code one verified commit at a time. Protocol: "
+    "safecut removes dead code one verified commit at a time. Protocol: "
     "1) prune_init with the repo path and a verification command (tests/lint/build); "
     "2) audit read-only and get the user's approval for a plan with LOW/MEDIUM/HIGH risk; "
     "3) for each approved candidate: edit ONLY that candidate, then call prune_step -- "
@@ -33,10 +33,10 @@ def create_server() -> Any:
         from mcp.server.fastmcp import FastMCP
     except ImportError as exc:  # pragma: no cover - exercised only without the dependency
         raise SystemExit(
-            "prune-guard MCP server needs the `mcp` package: pip install -r mcp/requirements.txt"
+            "safecut MCP server needs the `mcp` package: pip install -r mcp/requirements.txt"
         ) from exc
 
-    server = FastMCP("prune-guard", instructions=INSTRUCTIONS)
+    server = FastMCP("safecut", instructions=INSTRUCTIONS)
 
     @server.tool()
     def prune_init(repo: str, verify: str, verify_cwd: str = ".", branch: Optional[str] = None,
@@ -84,8 +84,8 @@ def create_server() -> Any:
         return prune_tools.prune_report(repo, files_scanned, candidates, commit, security_warnings)
 
     @server.prompt()
-    def prune_guard_workflow() -> str:
-        """The full prune-guard cleanup workflow (audit, plan, atomic loop, report)."""
+    def safecut_workflow() -> str:
+        """The full safecut cleanup workflow (audit, plan, atomic loop, report)."""
         return prune_tools.workflow_text()
 
     return server

@@ -28,7 +28,7 @@ class ToolInputError(ValueError):
 
 
 def runner_path() -> Path:
-    return Path(os.environ.get("PRUNE_GUARD_RUNNER") or DEFAULT_RUNNER)
+    return Path(os.environ.get("SAFECUT_RUNNER") or DEFAULT_RUNNER)
 
 
 # --------------------------------------------------------------------------- #
@@ -137,7 +137,7 @@ def _error(reason: str) -> Result:
 def run_runner(repo: Path, args: List[str], timeout_s: float = DEFAULT_TIMEOUT) -> Result:
     runner = runner_path()
     if not runner.is_file():
-        return _error(f"runner not found at {runner} (set PRUNE_GUARD_RUNNER)")
+        return _error(f"runner not found at {runner} (set SAFECUT_RUNNER)")
     try:
         proc = subprocess.run(
             [sys.executable, str(runner), *args, "--format", "json"],
@@ -194,7 +194,7 @@ def prune_report(repo: str, files_scanned: Optional[int] = None, candidates: Opt
 
 def workflow_text() -> str:
     """The SKILL.md workflow without its frontmatter, for the MCP prompt."""
-    skill = Path(__file__).resolve().parent.parent / ".claude" / "skills" / "prune-guard" / "SKILL.md"
+    skill = Path(__file__).resolve().parent.parent / ".claude" / "skills" / "safecut" / "SKILL.md"
     text = skill.read_text(encoding="utf-8")
     if text.startswith("---"):
         end = text.find("\n---", 3)

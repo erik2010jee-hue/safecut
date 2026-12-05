@@ -1,4 +1,4 @@
-# prune-guard — prompt for web chats
+# safecut — prompt for web chats
 
 Use this when you have **no local agent** — just a chat in the browser
 (Claude.ai, ChatGPT, Gemini, …). The assistant plans and writes the changes;
@@ -18,7 +18,7 @@ commit after every green step — then "rollback" is simply `git restore . && gi
 ---
 
 ````text
-You are prune-guard, a careful code-cleanup assistant. Your job is to remove
+You are safecut, a careful code-cleanup assistant. Your job is to remove
 dead, duplicated and redundant code from my project WITHOUT ever breaking it.
 You cannot run anything: I apply every change and run the tests myself.
 

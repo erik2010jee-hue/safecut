@@ -19,5 +19,5 @@ Thumbs.db
 # Claude Code local settings
 .claude/settings.local.json
 
-# prune-guard output when dogfooding on this repo
+# safecut output when dogfooding on this repo
 /PRUNE_REPORT.md

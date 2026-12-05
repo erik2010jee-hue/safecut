@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GIT = os.environ.get("PRUNE_GUARD_GIT", "git")
+GIT = os.environ.get("SAFECUT_GIT", "git")
 
 
 def load(name: str, path: Path):
@@ -90,25 +90,25 @@ class ArgumentBuilderTests(unittest.TestCase):
             self.assertEqual(result["exit_code"], 2)
 
     def test_missing_runner_is_reported(self):
-        os.environ["PRUNE_GUARD_RUNNER"] = str(ROOT / "nope.py")
-        self.addCleanup(os.environ.pop, "PRUNE_GUARD_RUNNER")
+        os.environ["SAFECUT_RUNNER"] = str(ROOT / "nope.py")
+        self.addCleanup(os.environ.pop, "SAFECUT_RUNNER")
         result = prune_tools.prune_report(str(ROOT))
         self.assertEqual(result["status"], "ERROR")
         self.assertIn("runner not found", result["reason"])
 
     def test_workflow_text_has_no_frontmatter(self):
         text = prune_tools.workflow_text()
-        self.assertTrue(text.startswith("# prune-guard"))
+        self.assertTrue(text.startswith("# safecut"))
         self.assertIn("Phase 3", text)
 
 
 @unittest.skipUnless(shutil.which(GIT), "git is not installed")
 class BridgeEndToEndTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.repo = Path(tempfile.mkdtemp(prefix="prune-guard-mcp-")).resolve()
+        self.repo = Path(tempfile.mkdtemp(prefix="safecut-mcp-")).resolve()
         self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
         for args in (["init", "--quiet"], ["symbolic-ref", "HEAD", "refs/heads/main"],
-                     ["config", "user.name", "t"], ["config", "user.email", "t@prune-guard.invalid"],
+                     ["config", "user.name", "t"], ["config", "user.email", "t@safecut.invalid"],
                      ["config", "commit.gpgsign", "false"], ["config", "core.autocrlf", "false"]):
             self.git(*args)
         (self.repo / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
@@ -141,7 +141,7 @@ class BridgeEndToEndTests(unittest.TestCase):
 @unittest.skipUnless(mcp_installed(), "the optional `mcp` package is not installed")
 class FastMCPServerTests(unittest.TestCase):
     def test_tools_and_prompt_are_registered(self):
-        server = load("prune_guard_server", ROOT / "mcp" / "server.py").create_server()
+        server = load("safecut_server", ROOT / "mcp" / "server.py").create_server()
         tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
         self.assertEqual(set(tools), {"prune_init", "prune_step", "prune_report"})
         step_schema = json.dumps(tools["prune_step"].inputSchema)
@@ -149,7 +149,7 @@ class FastMCPServerTests(unittest.TestCase):
             self.assertIn(field, step_schema)
         self.assertEqual(set(tools["prune_step"].inputSchema["required"]), {"repo", "verify", "message"})
         prompts = {p.name for p in asyncio.run(server.list_prompts())}
-        self.assertIn("prune_guard_workflow", prompts)
+        self.assertIn("safecut_workflow", prompts)
 
 
 if __name__ == "__main__":

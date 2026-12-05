@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run a scripted prune-guard session against a sandbox copy of examples/messy_demo.
+"""Run a scripted safecut session against a sandbox copy of examples/messy_demo.
 
     python scripts/run_demo.py                 # full scripted run, prints PRUNE_REPORT.md
-    python scripts/run_demo.py --setup-only    # only build the sandbox, for /prune-guard in Claude Code
+    python scripts/run_demo.py --setup-only    # only build the sandbox, for /safecut in Claude Code
 
 The sandbox is a fresh git repository in a temporary directory (or --dir), so
 this repository is never modified. The scripted edits stand in for what the
@@ -28,8 +28,8 @@ from install import install  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEMO_SOURCE = PROJECT_ROOT / "examples" / "messy_demo"
-GIT = os.environ.get("PRUNE_GUARD_GIT", "git")
-RUNNER = Path(".prune-guard") / "atomic_step.py"
+GIT = os.environ.get("SAFECUT_GIT", "git")
+RUNNER = Path(".safecut") / "atomic_step.py"
 
 Edit = Tuple[str, str, str]  # (file, old text, new text); old == "<delete>" removes the file
 
@@ -122,8 +122,8 @@ def build_sandbox(target: Path) -> Path:
     (target / ".gitignore").write_text("__pycache__/\n*.pyc\n", encoding="utf-8")
     git(target, "init", "--quiet")
     git(target, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(target, "config", "user.name", "prune-guard demo")
-    git(target, "config", "user.email", "demo@prune-guard.invalid")
+    git(target, "config", "user.name", "safecut demo")
+    git(target, "config", "user.email", "demo@safecut.invalid")
     git(target, "config", "commit.gpgsign", "false")
     git(target, "config", "core.autocrlf", "false")
     install(target, ["all"])
@@ -159,12 +159,12 @@ def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-    sandbox = build_sandbox((args.dir or Path(tempfile.mkdtemp(prefix="prune-guard-demo-"))).resolve())
+    sandbox = build_sandbox((args.dir or Path(tempfile.mkdtemp(prefix="safecut-demo-"))).resolve())
     verify = verify_command()
     print(f"sandbox: {sandbox}")
 
     if args.setup_only:
-        print(f"\nThe sandbox is a git repo with prune-guard installed for every agent\n"
+        print(f"\nThe sandbox is a git repo with safecut installed for every agent\n"
               f"(Claude Code, Gemini CLI, Cursor, and AGENTS.md for Codex/Copilot/Windsurf).\n"
               f"  cd \"{sandbox}\"\n"
               f"  claude    # or: gemini / codex / open the folder in Cursor\n"

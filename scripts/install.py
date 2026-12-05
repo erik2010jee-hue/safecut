@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Install prune-guard into any git repository, for one or more AI agents.
+"""Install safecut into any git repository, for one or more AI agents.
 
     python scripts/install.py /path/to/repo                    # --target agents
     python scripts/install.py /path/to/repo --target all
     python scripts/install.py /path/to/repo --target claude --target cursor
 
-The runner is always installed once, at ``.prune-guard/atomic_step.py``.
+The runner is always installed once, at ``.safecut/atomic_step.py``.
 Per target:
 
-    agents  -> .agents/skills/prune-guard/SKILL.md  + block in AGENTS.md  (Codex, Copilot, Windsurf, ...)
-    claude  -> .claude/skills/prune-guard/SKILL.md  + block in CLAUDE.md  (Claude Code, /prune-guard)
-    gemini  -> .gemini/skills/prune-guard/SKILL.md  + block in AGENTS.md  (Gemini CLI)
-    cursor  -> .cursor/rules/prune-guard.mdc                              (Cursor, agent-requested rule)
+    agents  -> .agents/skills/safecut/SKILL.md  + block in AGENTS.md  (Codex, Copilot, Windsurf, ...)
+    claude  -> .claude/skills/safecut/SKILL.md  + block in CLAUDE.md  (Claude Code, /safecut)
+    gemini  -> .gemini/skills/safecut/SKILL.md  + block in AGENTS.md  (Gemini CLI)
+    cursor  -> .cursor/rules/safecut.mdc                              (Cursor, agent-requested rule)
     all     -> everything above
 
 Existing AGENTS.md / CLAUDE.md files are never overwritten: a delimited
-prune-guard block is appended at the end, and refreshed in place on later runs
+safecut block is appended at the end, and refreshed in place on later runs
 (never duplicated). The file's own line endings are kept. Nothing is written
 unless every planned change is valid.
 
@@ -30,15 +30,15 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SKILL_SOURCE = PROJECT_ROOT / ".claude" / "skills" / "prune-guard" / "SKILL.md"
+SKILL_SOURCE = PROJECT_ROOT / ".claude" / "skills" / "safecut" / "SKILL.md"
 RUNNER_SOURCE = PROJECT_ROOT / "scripts" / "atomic_step.py"
 
-RUNNER_DEST = ".prune-guard/atomic_step.py"
+RUNNER_DEST = ".safecut/atomic_step.py"
 TARGETS: Dict[str, str] = {
-    "agents": ".agents/skills/prune-guard/SKILL.md",
-    "claude": ".claude/skills/prune-guard/SKILL.md",
-    "gemini": ".gemini/skills/prune-guard/SKILL.md",
-    "cursor": ".cursor/rules/prune-guard.mdc",
+    "agents": ".agents/skills/safecut/SKILL.md",
+    "claude": ".claude/skills/safecut/SKILL.md",
+    "gemini": ".gemini/skills/safecut/SKILL.md",
+    "cursor": ".cursor/rules/safecut.mdc",
 }
 CONTEXT_FILE: Dict[str, Optional[str]] = {
     "agents": "AGENTS.md",
@@ -47,8 +47,8 @@ CONTEXT_FILE: Dict[str, Optional[str]] = {
     "cursor": None,
 }
 DEFAULT_TARGET = "agents"
-BLOCK_BEGIN = "<!-- prune-guard:begin -->"
-BLOCK_END = "<!-- prune-guard:end -->"
+BLOCK_BEGIN = "<!-- safecut:begin -->"
+BLOCK_END = "<!-- safecut:end -->"
 
 
 class InstallError(Exception):
@@ -81,24 +81,24 @@ def cursor_rule(skill_text: str) -> str:
     meta, body = parse_frontmatter(skill_text)
     return (
         "---\n"
-        f"description: {meta.get('description', 'prune-guard cleanup workflow')}\n"
+        f"description: {meta.get('description', 'safecut cleanup workflow')}\n"
         "globs:\n"
         "alwaysApply: false\n"
         "---\n\n"
-        "<!-- Generated from prune-guard's SKILL.md by scripts/install.py; reinstall to update. -->\n"
+        "<!-- Generated from safecut's SKILL.md by scripts/install.py; reinstall to update. -->\n"
         + body
     )
 
 
 def context_block(skill_path: str, claude: bool = False) -> str:
-    """The prune-guard section appended to AGENTS.md / CLAUDE.md (``\\n`` line endings)."""
+    """The safecut section appended to AGENTS.md / CLAUDE.md (``\\n`` line endings)."""
     runner = f"python {RUNNER_DEST}"
     lines = [
         BLOCK_BEGIN,
-        "## Dead-code cleanup (prune-guard)",
+        "## Dead-code cleanup (safecut)",
         "",
         f"For any cleanup, dead-code or de-duplication task, follow `{skill_path}`."
-        + (" In Claude Code, run `/prune-guard`." if claude else ""),
+        + (" In Claude Code, run `/safecut`." if claude else ""),
         "",
         f'1. `{runner} init --verify "<test command>"` -- needs a clean tree and a green',
         "   baseline; creates the `prune/cleanup-<YYYY-MM-DD>` branch.",
@@ -171,7 +171,7 @@ def merge_block(existing: str, block: str) -> str:
     start = existing.find(BLOCK_BEGIN)
     end = existing.find(BLOCK_END)
     if begins != 1 or ends != 1 or end < start:
-        raise InstallError("found a damaged prune-guard block (markers missing or repeated)")
+        raise InstallError("found a damaged safecut block (markers missing or repeated)")
     end += len(BLOCK_END)
     return existing[:start] + block[: -len(nl)] + existing[end:]
 
@@ -225,14 +225,14 @@ def install(repo: Path, targets: Sequence[str] = (DEFAULT_TARGET,), force: bool 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Install prune-guard into a git repository for one or more AI agents.",
+        description="Install safecut into a git repository for one or more AI agents.",
         epilog="targets: agents (default), claude, gemini, cursor, all",
     )
     parser.add_argument("repo", type=Path, help="root of the repository to install into")
     parser.add_argument("--target", action="append", choices=[*TARGETS, "all"],
                         help=f"agent to install for; repeatable (default: {DEFAULT_TARGET})")
     parser.add_argument("--no-context", action="store_true",
-                        help="do not add the prune-guard block to AGENTS.md / CLAUDE.md")
+                        help="do not add the safecut block to AGENTS.md / CLAUDE.md")
     parser.add_argument("--force", action="store_true",
                         help="overwrite installed skill/rule/runner files that were edited locally")
     args = parser.parse_args(argv)
@@ -251,19 +251,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     names = expand_targets(targets)
     hints = []
     if "claude" in names:
-        hints.append("Claude Code:  run /prune-guard")
+        hints.append("Claude Code:  run /safecut")
     if "gemini" in names:
         hints.append("Gemini CLI:   ask \"prune dead code\" (if it does not load AGENTS.md, add it to\n"
                      "              context.fileName in .gemini/settings.json)")
     if "cursor" in names:
-        hints.append("Cursor:       ask the agent \"prune dead code with prune-guard\"")
+        hints.append("Cursor:       ask the agent \"prune dead code with safecut\"")
     if "agents" in names:
         hints.append("Codex / Copilot / Windsurf: ask \"prune dead code\" -- they read AGENTS.md")
     print(
-        "\nprune-guard installed. Commit it before the first cleanup -- a rollback runs\n"
+        "\nsafecut installed. Commit it before the first cleanup -- a rollback runs\n"
         "`git clean -fd`, which deletes untracked, non-ignored files:\n\n"
         f"  git add {' '.join(rel)}\n"
-        '  git commit -m "chore: add prune-guard"\n\n' + "\n".join(hints)
+        '  git commit -m "chore: add safecut"\n\n' + "\n".join(hints)
     )
     return 0
 

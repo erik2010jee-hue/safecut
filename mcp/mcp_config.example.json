@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "prune-guard": {
+    "safecut": {
       "command": "python",
-      "args": ["/absolute/path/to/prune-guard/mcp/server.py"],
+      "args": ["/absolute/path/to/safecut/mcp/server.py"],
       "env": {
         "PYTHONUTF8": "1"
       }

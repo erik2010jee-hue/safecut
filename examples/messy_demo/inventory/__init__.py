@@ -1,4 +1,4 @@
-"""Tiny inventory toolkit used as the prune-guard demo project."""
+"""Tiny inventory toolkit used as the safecut demo project."""
 
 from inventory.models import Item
 from inventory.service import InventoryService

@@ -1,14 +1,14 @@
-# AGENTS.md — prune-guard
+# AGENTS.md — safecut
 
 Instructions for any AI coding agent (Codex CLI, Gemini CLI, Cursor, Windsurf,
 GitHub Copilot, Claude Code, …) working in this repository or using
-prune-guard to clean up another one. Claude-specific tips live in `CLAUDE.md`;
+safecut to clean up another one. Claude-specific tips live in `CLAUDE.md`;
 the detailed step-by-step workflow lives in
-`.claude/skills/prune-guard/SKILL.md`.
+`.claude/skills/safecut/SKILL.md`.
 
 ## Project overview
 
-prune-guard removes dead, duplicated and redundant code **one verified commit
+safecut removes dead, duplicated and redundant code **one verified commit
 at a time**. An agent proposes and makes edits; the runner
 `scripts/atomic_step.py` verifies each edit, commits it on success and rolls it
 back (`git reset --hard HEAD && git clean -fd`) on failure.
@@ -16,10 +16,10 @@ back (`git reset --hard HEAD && git clean -fd`) on failure.
 | Path | What it is |
 |---|---|
 | `scripts/atomic_step.py` | The runner: `init` / `step` / `report`. Python 3.8+, standard library only. |
-| `scripts/install.py` | Installs the runner (`.prune-guard/atomic_step.py`) and skill/rules into another repo (`--target agents\|claude\|gemini\|cursor\|all`); appends a block to that repo's `AGENTS.md` / `CLAUDE.md`, never overwrites them. |
+| `scripts/install.py` | Installs the runner (`.safecut/atomic_step.py`) and skill/rules into another repo (`--target agents\|claude\|gemini\|cursor\|all`); appends a block to that repo's `AGENTS.md` / `CLAUDE.md`, never overwrites them. |
 | `PROMPT.md` | Copy-paste prompt for web chats (no terminal): same protocol, the user runs the checks. |
 | `scripts/run_demo.py` | Scripted end-to-end demo in a sandbox copy of `examples/messy_demo`. |
-| `.claude/skills/prune-guard/SKILL.md` | The cleanup workflow (portable `name` + `description` frontmatter). |
+| `.claude/skills/safecut/SKILL.md` | The cleanup workflow (portable `name` + `description` frontmatter). |
 | `mcp/` | Optional MCP server exposing `prune_init`, `prune_step`, `prune_report`. |
 | `examples/messy_demo/` | Intentionally messy fixture. **Do not clean it up** — the clutter is the point. |
 | `tests/` | unittest suite. |
@@ -37,8 +37,8 @@ Run the full suite before every commit. All tests must pass.
 
 ## Cleanup protocol (mandatory for any prune / dead-code task)
 
-The runner is `scripts/atomic_step.py` in this repo, or `.prune-guard/atomic_step.py`
-in a repo where prune-guard was installed. Over MCP, use the `prune_init`,
+The runner is `scripts/atomic_step.py` in this repo, or `.safecut/atomic_step.py`
+in a repo where safecut was installed. Over MCP, use the `prune_init`,
 `prune_step` and `prune_report` tools instead — same rules.
 
 1. **Preconditions.** Clean working tree (`git status --porcelain` empty) and a
@@ -80,11 +80,11 @@ in a repo where prune-guard was installed. Over MCP, use the `prune_init`,
 - At most **one candidate's edits** uncommitted at any time; no bulk or repo-wide edits.
 - The runner owns git during a cleanup: never `git commit`/`reset`/`clean`/`stash`/`push` by hand.
 - Never modify tests, CI, lockfiles or the verification command to get a step through.
-- Never edit prune-guard's own files (`.prune-guard/`, skill/rule files, `PRUNE_REPORT.md`) in a step.
+- Never edit safecut's own files (`.safecut/`, skill/rule files, `PRUNE_REPORT.md`) in a step.
 - Changing public API without marking it `HIGH` is forbidden.
 - Three `REVERTED` steps in a row → pause and ask the user.
 
-## Code style (for changes to prune-guard itself)
+## Code style (for changes to safecut itself)
 
 - `scripts/atomic_step.py` stays a single file with **no third-party imports**; the MCP layer is the only place allowed to depend on `mcp`.
 - Type hints, small functions, Python 3.8 compatible; no comments that restate the code.

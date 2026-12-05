@@ -1,10 +1,10 @@
-# prune-guard
+# safecut
 
 **Atomic, self-verifying dead-code cleanup for any AI coding agent.**
 Every change is verified and committed on its own. Every change that breaks
 the build is rolled back automatically — and written down.
 
-[![ci](https://github.com/erik2010jee-hue/prune-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/erik2010jee-hue/prune-guard/actions/workflows/ci.yml)
+[![ci](https://github.com/erik2010jee-hue/safecut/actions/workflows/ci.yml/badge.svg)](https://github.com/erik2010jee-hue/safecut/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.8%2B-blue)
 ![deps](https://img.shields.io/badge/dependencies-zero-brightgreen)
 ![agents](https://img.shields.io/badge/works%20with-any%20AI%20coding%20agent-8A2BE2)
@@ -25,15 +25,15 @@ python scripts/install.py /path/to/repo --target all     # one command, any proj
 
 | Agent | What it reads | Install with | Then |
 |---|---|---|---|
-| **Claude Code** | `.claude/skills/prune-guard/SKILL.md` + block in `CLAUDE.md` | `--target claude` | type `/prune-guard` |
-| **Gemini CLI** | `.gemini/skills/prune-guard/SKILL.md` + block in `AGENTS.md` | `--target gemini` | ask *"prune dead code"* |
-| **Cursor** | rule `.cursor/rules/prune-guard.mdc` (agent-requested) | `--target cursor` | ask *"prune dead code with prune-guard"* |
-| **Codex CLI, GitHub Copilot, Windsurf, Jules, …** | block in `AGENTS.md` → `.agents/skills/prune-guard/SKILL.md` | `--target agents` *(default)* | ask *"prune dead code"* |
+| **Claude Code** | `.claude/skills/safecut/SKILL.md` + block in `CLAUDE.md` | `--target claude` | type `/safecut` |
+| **Gemini CLI** | `.gemini/skills/safecut/SKILL.md` + block in `AGENTS.md` | `--target gemini` | ask *"prune dead code"* |
+| **Cursor** | rule `.cursor/rules/safecut.mdc` (agent-requested) | `--target cursor` | ask *"prune dead code with safecut"* |
+| **Codex CLI, GitHub Copilot, Windsurf, Jules, …** | block in `AGENTS.md` → `.agents/skills/safecut/SKILL.md` | `--target agents` *(default)* | ask *"prune dead code"* |
 | **A web chat** (Claude.ai, ChatGPT, Gemini) | [`PROMPT.md`](PROMPT.md) — paste it, you run the tests | nothing | paste the prompt |
 | **MCP clients** *(optional)* | tools `prune_init` / `prune_step` / `prune_report` | [`mcp/server.py`](#mcp-server-optional) | call the tools |
 
 The protocol is the same everywhere ([`AGENTS.md`](AGENTS.md),
-[`SKILL.md`](.claude/skills/prune-guard/SKILL.md)), and the safety lives in the
+[`SKILL.md`](.claude/skills/safecut/SKILL.md)), and the safety lives in the
 runner, not in any one agent's good behaviour.
 
 ---
@@ -51,7 +51,7 @@ refactoring. The removal just has to be **boring and safe**.
 
 ## The idea
 
-prune-guard turns cleanup into a sequence of tiny, independently verified
+safecut turns cleanup into a sequence of tiny, independently verified
 transactions:
 
 ```text
@@ -97,15 +97,15 @@ that needs a `pip install`.
 
 > **macOS / Linux:** the commands below use `python`. If that is missing or
 > points to Python 2 on your system, use `python3` instead
-> (e.g. `python3 scripts/run_demo.py`). prune-guard runs on Windows, macOS and
+> (e.g. `python3 scripts/run_demo.py`). safecut runs on Windows, macOS and
 > Linux; `--verify` commands run in your platform's shell (`cmd.exe` on
 > Windows, `/bin/sh` elsewhere), so write them for that shell.
 
 ### 1. Watch the guard work (no agent needed)
 
 ```bash
-git clone https://github.com/erik2010jee-hue/prune-guard.git
-cd prune-guard
+git clone https://github.com/erik2010jee-hue/safecut.git
+cd safecut
 python scripts/run_demo.py
 ```
 
@@ -117,20 +117,20 @@ breaks the tests and is rolled back automatically.
 ### 2. Let your agent prune the demo
 
 ```bash
-python scripts/run_demo.py --setup-only     # sandbox with prune-guard installed for every agent
+python scripts/run_demo.py --setup-only     # sandbox with safecut installed for every agent
 cd <sandbox path>
 claude        # or: gemini / codex / open the folder in Cursor or VS Code + Copilot
 ```
 
-Then ask *"prune dead code in this repo"* (in Claude Code, `/prune-guard` works too).
+Then ask *"prune dead code in this repo"* (in Claude Code, `/safecut` works too).
 
 ### 3. Install into any project — one command
 
 ```bash
 python scripts/install.py /path/to/your/repo --target all
 cd /path/to/your/repo
-git add .prune-guard .agents .claude .gemini .cursor AGENTS.md CLAUDE.md
-git commit -m "chore: add prune-guard"     # the installer prints the exact paths it touched
+git add .safecut .agents .claude .gemini .cursor AGENTS.md CLAUDE.md
+git commit -m "chore: add safecut"     # the installer prints the exact paths it touched
 ```
 
 `--target` can be `agents` (default), `claude`, `gemini`, `cursor` or `all`,
@@ -138,15 +138,15 @@ and may be repeated (`--target claude --target cursor`). What gets installed:
 
 | Target | Files | Context file |
 |---|---|---|
-| *(always)* | `.prune-guard/atomic_step.py` — the runner, installed **once** and shared | – |
-| `agents` | `.agents/skills/prune-guard/SKILL.md` | block appended to `AGENTS.md` |
-| `claude` | `.claude/skills/prune-guard/SKILL.md` | block appended to `CLAUDE.md` |
-| `gemini` | `.gemini/skills/prune-guard/SKILL.md` | block appended to `AGENTS.md` |
-| `cursor` | `.cursor/rules/prune-guard.mdc` (generated from `SKILL.md`) | – |
+| *(always)* | `.safecut/atomic_step.py` — the runner, installed **once** and shared | – |
+| `agents` | `.agents/skills/safecut/SKILL.md` | block appended to `AGENTS.md` |
+| `claude` | `.claude/skills/safecut/SKILL.md` | block appended to `CLAUDE.md` |
+| `gemini` | `.gemini/skills/safecut/SKILL.md` | block appended to `AGENTS.md` |
+| `cursor` | `.cursor/rules/safecut.mdc` (generated from `SKILL.md`) | – |
 
 **Your files are safe.** An existing `AGENTS.md` or `CLAUDE.md` is never
-overwritten: prune-guard appends one block between
-`<!-- prune-guard:begin -->` / `<!-- prune-guard:end -->` markers, keeps your
+overwritten: safecut appends one block between
+`<!-- safecut:begin -->` / `<!-- safecut:end -->` markers, keeps your
 line endings, and on later runs refreshes that block in place instead of adding
 another. Re-running the installer is idempotent (byte-for-byte), an installed
 skill you edited is only replaced with `--force`, and if anything is wrong
@@ -160,9 +160,9 @@ load `AGENTS.md`, add it to `context.fileName` in `.gemini/settings.json`.
 
 | Agent | How to start |
 |---|---|
-| Claude Code | `/prune-guard` (or just ask) |
-| Gemini CLI | `gemini`, then *"prune dead code in this repo with prune-guard"* |
-| Cursor | Agent chat: *"prune dead code with prune-guard"* |
+| Claude Code | `/safecut` (or just ask) |
+| Gemini CLI | `gemini`, then *"prune dead code in this repo with safecut"* |
+| Cursor | Agent chat: *"prune dead code with safecut"* |
 | Codex CLI / Copilot / Windsurf | *"prune dead code in this repo"* |
 | No agent | run the three runner commands yourself (below) |
 
@@ -252,7 +252,7 @@ rolls back and reports.
 | `prune_init` | `init` | `repo` (absolute path), `verify`, `verify_cwd`, `branch`, `timeout_s` |
 | `prune_step` | `step` | `repo`, `verify`, `message`, `risk`, `candidate_id`, `approved`, `max_files` |
 | `prune_report` | `report` | `repo`, `files_scanned`, `candidates`, `commit` |
-| prompt `prune_guard_workflow` | – | the full workflow from `SKILL.md` |
+| prompt `safecut_workflow` | – | the full workflow from `SKILL.md` |
 
 Tool results are the runner's JSON plus `exit_code`; invalid arguments come
 back as a structured `ERROR`, never as an exception.
@@ -266,14 +266,14 @@ shows the common `mcpServers` shape:
 
 | Client | Config file | Shape |
 |---|---|---|
-| Claude Desktop | `claude_desktop_config.json` | `{"mcpServers": {"prune-guard": {"command": "python", "args": ["/abs/path/prune-guard/mcp/server.py"]}}}` |
-| Claude Code | – | `claude mcp add prune-guard -- python /abs/path/prune-guard/mcp/server.py` |
+| Claude Desktop | `claude_desktop_config.json` | `{"mcpServers": {"safecut": {"command": "python", "args": ["/abs/path/safecut/mcp/server.py"]}}}` |
+| Claude Code | – | `claude mcp add safecut -- python /abs/path/safecut/mcp/server.py` |
 | Cursor | `.cursor/mcp.json` | same `mcpServers` shape as Claude Desktop |
 | Gemini CLI | `.gemini/settings.json` | same `mcpServers` shape as Claude Desktop |
-| VS Code (Copilot) | `.vscode/mcp.json` | `{"servers": {"prune-guard": {"type": "stdio", "command": "python", "args": ["/abs/path/prune-guard/mcp/server.py"]}}}` |
+| VS Code (Copilot) | `.vscode/mcp.json` | `{"servers": {"safecut": {"type": "stdio", "command": "python", "args": ["/abs/path/safecut/mcp/server.py"]}}}` |
 
-Set `PRUNE_GUARD_RUNNER` to use a different runner file (for example a repo's
-own `.prune-guard/atomic_step.py`).
+Set `SAFECUT_RUNNER` to use a different runner file (for example a repo's
+own `.safecut/atomic_step.py`).
 
 ## Example `PRUNE_REPORT.md`
 
@@ -328,11 +328,11 @@ verification output.
 ## Architecture
 
 ```text
-prune-guard/
+safecut/
 ├── AGENTS.md                          # protocol + rules for every agent (single source of truth)
 ├── CLAUDE.md                          # imports AGENTS.md, adds Claude Code specifics
 ├── PROMPT.md                          # copy-paste prompt for web chats (no terminal needed)
-├── .claude/skills/prune-guard/
+├── .claude/skills/safecut/
 │   └── SKILL.md                       # the detailed workflow, portable name/description frontmatter
 ├── scripts/
 │   ├── atomic_step.py                 # the runner: init / step / report (stdlib only)
@@ -359,7 +359,7 @@ to remember — whichever agent it is, and whether it calls the CLI or MCP:
   process tree), commits on success, and on failure runs
   `git reset --hard HEAD && git clean -fd`, then checks the tree really is clean.
 - The report file is excluded from every step's staging and survives rollbacks.
-- The session journal (`.git/prune-guard/<branch>/journal.jsonl`) lives inside
+- The session journal (`.git/safecut/<branch>/journal.jsonl`) lives inside
   `.git`, so it is never committed and never cleaned. The report is rendered
   from it, so statistics come from git, not from the agent's memory.
 
@@ -373,7 +373,7 @@ to remember — whichever agent it is, and whether it calls the CLI or MCP:
 
 ## Security Model
 
-What prune-guard protects against, and what it does not:
+What safecut protects against, and what it does not:
 
 - **A broken build.** Every change is verified before it is committed; a
   failure is rolled back. This is only as strong as your verification command.
@@ -397,13 +397,13 @@ What prune-guard protects against, and what it does not:
 
 > [!WARNING]
 > `--verify` runs an arbitrary shell command, and test suites execute the
-> project's code. Do not run prune-guard (or its tests) on a repository you do
+> project's code. Do not run safecut (or its tests) on a repository you do
 > not trust without reading what that command will execute first — ideally in a
 > container or VM.
 
 ## Limitations
 
-- prune-guard is only as safe as your verification command. If a code path has
+- safecut is only as safe as your verification command. If a code path has
   no tests, removing it will "pass". Use the strongest fast check you have
   (tests + linter + type checker + build).
 - `git add -A` stages everything that is not ignored; make sure build and test

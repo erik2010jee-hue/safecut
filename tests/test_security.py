@@ -1,7 +1,7 @@
 """Security guardrails of scripts/atomic_step.py: secret blocking and repository boundaries.
 
 Every fake secret below is assembled from pieces so this file never contains a
-string that a secret scanner (or prune-guard itself) would flag.
+string that a secret scanner (or safecut itself) would flag.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 RUNNER = Path(__file__).resolve().parent.parent / "scripts" / "atomic_step.py"
-GIT = os.environ.get("PRUNE_GUARD_GIT", "git")
+GIT = os.environ.get("SAFECUT_GIT", "git")
 PY = f'"{sys.executable}"'
 PASS = f'{PY} -c "import sys; sys.exit(0)"'
 
@@ -97,14 +97,14 @@ class FindSecretsTests(unittest.TestCase):
 @unittest.skipUnless(git_available(), "git is not installed")
 class GuardrailTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.base = Path(tempfile.mkdtemp(prefix="prune-guard-sec-")).resolve()
+        self.base = Path(tempfile.mkdtemp(prefix="safecut-sec-")).resolve()
         self.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
         self.repo = self.base / "repo"
         self.repo.mkdir()
         self.git("init", "--quiet")
         self.git("symbolic-ref", "HEAD", "refs/heads/main")
-        self.git("config", "user.name", "prune-guard test")
-        self.git("config", "user.email", "test@prune-guard.invalid")
+        self.git("config", "user.name", "safecut test")
+        self.git("config", "user.email", "test@safecut.invalid")
         self.git("config", "commit.gpgsign", "false")
         self.git("config", "core.autocrlf", "false")
         self.write(".gitignore", "__pycache__/\n")

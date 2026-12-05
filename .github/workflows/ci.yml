@@ -40,9 +40,9 @@ jobs:
           printf '# Existing rules\n' > "$repo/AGENTS.md"
           python scripts/install.py "$repo" --target all
           python scripts/install.py "$repo" --target all
-          test "$(grep -c 'prune-guard:begin' "$repo/AGENTS.md")" = 1
+          test "$(grep -c 'safecut:begin' "$repo/AGENTS.md")" = 1
           head -n 1 "$repo/AGENTS.md" | grep -q '# Existing rules'
-          python "$repo/.prune-guard/atomic_step.py" --version
+          python "$repo/.safecut/atomic_step.py" --version
 
   mcp:
     name: mcp (optional server)
