@@ -44,7 +44,9 @@ in a repo where safecut was installed. Over MCP, use the `prune_init`,
 1. **Preconditions.** Clean working tree (`git status --porcelain` empty) and a
    known verification command (tests + lint/build). If either is missing, stop
    and ask the user. Never stash, commit or discard the user's work yourself.
-2. **Branch.** `python <runner> init --verify "<cmd>"` — checks the baseline is
+2. **Branch.** `python <runner> init --verify "<cmd>"` — if the result has
+   `warnings` (no tests ran, skipped tests, weaker than CI), show them to the
+   user and agree on a stronger command before going on. It checks the baseline is
    green and creates `prune/cleanup-<YYYY-MM-DD>`. Never work on `main`.
 3. **Read-only audit.** Edit nothing. Find unused imports, unused private
    functions, dead branches, duplicated helpers, pass-through wrappers,
@@ -68,7 +70,9 @@ in a repo where safecut was installed. Over MCP, use the `prune_init`,
    `python <runner> step --verify "<cmd>" --message "prune: …" --risk <LEVEL> --id <C#>`
    (`--approved` only for user-approved HIGH items). Read `status`:
    `COMMITTED` → next; `REVERTED` → note the reason, move on, never fix forward;
-   `REJECTED` → split the change or ask; `BLOCKED_SECRET` → the change added a
+   `REJECTED` → read `reason`: split an oversized change; for "fewer tests ran"
+   or "still used in …" drop the candidate or ask the user (re-run with
+   `--approved` only after they confirm); `BLOCKED_SECRET` → the change added a
    likely secret and was rolled back: tell the user, don't retry;
    `ERROR` → stop and report.
 6. **Report.** `python <runner> report --files-scanned <N> --candidates <M> --commit`

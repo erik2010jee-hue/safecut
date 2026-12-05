@@ -201,7 +201,7 @@ python scripts/atomic_step.py report --files-scanned 42 --candidates 11 --commit
 | `REVERTED` | 1 | verification failed, timed out, or a commit hook failed | clean (rolled back) |
 | `ERROR` | 2 | precondition failed (not on a `prune/` branch, no git identity, …) | **untouched** |
 | `NO_CHANGES` | 3 | nothing to verify | clean |
-| `REJECTED` | 4 | guard refused: too many files, or `HIGH` risk without `--approved` | clean (rolled back) |
+| `REJECTED` | 4 | guard refused: too many files, `HIGH` risk without `--approved`, fewer tests ran than before, or a removed definition is still used in code | clean (rolled back) |
 | `BLOCKED_SECRET` | 5 | the staged change adds a likely secret (private key, API token, `.env` file) | clean (rolled back) |
 
 Output is JSON by default (`--format text` for humans):
@@ -354,9 +354,16 @@ to remember — whichever agent it is, and whether it calls the CLI or MCP:
 
 - `init` refuses a dirty tree, a red baseline, or a verification command that
   leaves untracked artefacts; it then creates the dated branch.
+- `init` also measures the verification command: it counts the tests that ran
+  (unittest, pytest, jest, vitest, mocha, cargo) and warns when none ran, when
+  some were skipped, or when CI (GitHub Actions) runs a test or lint tool that
+  `--verify` does not.
 - `step` refuses to run outside `prune/*`, rejects oversized and unapproved
   HIGH-risk changes, runs verification with a hard timeout (killing the whole
-  process tree), commits on success, and on failure runs
+  process tree), and rejects a green run that executed fewer tests than the
+  last green run, or that leaves a removed function/class still named in code
+  (`git grep` on the staged tree; mentions in docs are only listed in the
+  report). It commits on success, and on failure runs
   `git reset --hard HEAD && git clean -fd`, then checks the tree really is clean.
 - The report file is excluded from every step's staging and survives rollbacks.
 - The session journal (`.git/safecut/<branch>/journal.jsonl`) lives inside
@@ -405,7 +412,12 @@ What safecut protects against, and what it does not:
 
 - safecut is only as safe as your verification command. If a code path has
   no tests, removing it will "pass". Use the strongest fast check you have
-  (tests + linter + type checker + build).
+  (tests + linter + type checker + build); `init` warns when the command looks
+  weaker than CI or skips tests.
+- The "still referenced" guard is a name search, not a type-checker: it misses
+  names built at runtime (`getattr(obj, "handle_" + kind)`) and can object to an
+  unrelated symbol with the same name (another class's method). Removed names
+  shorter than 4 characters are not checked.
 - `git add -A` stages everything that is not ignored; make sure build and test
   artefacts are in `.gitignore` (`init` checks this for the baseline run).
 - The runner does not decide *what* is dead — that is the audit's job, and the

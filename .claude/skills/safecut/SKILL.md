@@ -44,6 +44,10 @@ python $RUNNER init --verify "<verification command>"
 ```
 
 - `READY` → you are now on `prune/cleanup-<YYYY-MM-DD>` and the baseline is green.
+  Read `warnings`: the runner warns when no tests ran, when tests were skipped,
+  or when CI runs a test/lint tool the verification command does not. A weak
+  command lets broken steps pass, so show the warnings to the user and agree
+  on a stronger command (then run `init` again) before pruning.
 - `ERROR` → report the `reason` to the user and stop. A red baseline means the
   project is already broken; pruning on top of it would make every step fail.
 
@@ -151,9 +155,17 @@ For each approved candidate, in plan order:
      skipped, and **move on**. Do not retry the same change, do not "fix
      forward", do not edit tests to make it pass. If the failure reveals hidden
      usage (dynamic dispatch, reflection), note it — it is valuable.
-   - `REJECTED` — a guard refused it (too many files, or HIGH without
-     `--approved`); the tree was rolled back. Split the change into smaller
-     candidates, or ask the user about the HIGH item.
+   - `REJECTED` — a guard refused it; the tree was rolled back. Read `reason`:
+     - too many files → split the change into smaller candidates;
+     - HIGH without `--approved` → ask the user about the item;
+     - fewer tests ran / more were skipped → your edit broke test discovery or
+       removed tests; drop the candidate;
+     - a removed name is still used in code (`references`) → the tests never
+       reached it, so it is probably live: look at each reference, then drop
+       the candidate or ask the user. Re-run with `--approved` only after they
+       confirm it is safe.
+     Mentions in docs (`stale_mentions`) do not block a step; they are listed
+     in the report for the user to update.
    - `BLOCKED_SECRET` — the staged change adds something that looks like a
      secret (private key, cloud/API token, a `.env` file); the runner rolled it
      back and the journal holds only a masked preview. Tell the user the

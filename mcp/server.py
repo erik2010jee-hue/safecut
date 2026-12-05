@@ -60,7 +60,9 @@ def create_server() -> Any:
         Call after editing exactly ONE plan candidate. `risk` is LOW, MEDIUM or
         HIGH; HIGH needs `approved=true`, which you may set only after the user
         explicitly approved that item. Status: COMMITTED, REVERTED (rolled
-        back -- read `reason`, move on), REJECTED (rolled back by a guard),
+        back -- read `reason`, move on), REJECTED (rolled back by a guard: too
+        many files, unapproved HIGH, fewer tests ran than before, or a removed
+        name is still used in code -- read `reason`),
         BLOCKED_SECRET (rolled back: the change adds something that looks like
         a secret -- tell the user, do not retry), NO_CHANGES or ERROR (nothing
         touched).

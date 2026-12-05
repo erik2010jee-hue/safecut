@@ -16,7 +16,8 @@ Exit codes
   2  ERROR        a precondition failed; nothing in the repository was touched
   3  NO_CHANGES   there was nothing to verify
   4  REJECTED     a guard refused the change (too many files, unapproved HIGH
-                  risk); the change was rolled back
+                  risk, fewer tests ran than before, or a removed definition is
+                  still referenced in code); the change was rolled back
   5  BLOCKED_SECRET  the staged diff adds something that looks like a secret
                   (private key, API token, .env file); nothing was committed
                   and the change was rolled back
@@ -84,6 +85,52 @@ SECRET_PATTERNS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
 _ENV_FILE = re.compile(r"(?:^|/)\.env(?:\.[^/]+)?$")
 _ENV_TEMPLATE = re.compile(r"\.(?:example|sample|template|dist|defaults?)$")
 _HUNK = re.compile(r"^@@ -\S+ \+(\d+)")
+_HUNK_OLD = re.compile(r"^@@ -(\d+)")
+
+# Test-runner summaries, used to notice a step that silently runs fewer tests.
+_UNITTEST_RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
+_UNITTEST_SKIPPED = re.compile(r"^(?:OK|FAILED) \(.*?\bskipped=(\d+)", re.M)
+_PYTEST_SUMMARY = re.compile(r"^=+ (.*?(?:passed|failed|skipped|error|no tests ran).*?) =+$", re.M)
+_PYTEST_PART = re.compile(r"(\d+) (passed|failed|skipped|xfailed|xpassed|errors?)\b")
+_JEST_SUMMARY = re.compile(r"^Tests:\s+(.*?\b(\d+) total)", re.M)
+_VITEST_SUMMARY = re.compile(r"^\s*Tests\s+(.*?)\((\d+)\)\s*$", re.M)
+_CARGO_SUMMARY = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", re.M)
+_MOCHA_PART = re.compile(r"^\s*(\d+) (passing|failing|pending)\b", re.M)
+_SKIPPED_PART = re.compile(r"(\d+) skipped")
+
+# Test/lint tools, to compare the verification command with what CI runs.
+_TOOL_KEYS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = tuple(
+    (name, re.compile(pattern)) for name, pattern in (
+        ("pytest", r"\bpy\.?test\b"),
+        ("unittest", r"\bunittest\b"),
+        ("tox", r"\btox\b"),
+        ("nox", r"\bnox\b"),
+        ("npm test", r"\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b"),
+        ("jest", r"\bjest\b"),
+        ("vitest", r"\bvitest\b"),
+        ("go test", r"\bgo\s+test\b"),
+        ("cargo test", r"\bcargo\s+test\b"),
+        ("ruff", r"\bruff\b"),
+        ("mypy", r"\bmypy\b"),
+        ("eslint", r"\beslint\b"),
+        ("tsc", r"\btsc\b"),
+        ("make test", r"\bmake\s+(?:test|check)\b"),
+    )
+)
+_RUN_LINE = re.compile(r"^(\s*)(?:-\s+)?run:\s*(.*?)\s*$")
+
+# Definitions in common languages; a removed one must not stay referenced.
+_DEFINITIONS: Tuple["re.Pattern[str]", ...] = tuple(re.compile(p) for p in (
+    r"^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)",
+    r"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)",
+    r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\*?\s*([A-Za-z_$][\w$]*)",
+    r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?"
+    r"(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)",
+    r"^func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)",
+    r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)",
+))
+MIN_NAME_LENGTH = 4  # shorter names (get, run, ...) match too much unrelated code
+DOC_SUFFIXES = (".md", ".markdown", ".mdc", ".rst", ".txt", ".adoc")
 
 
 class GuardError(Exception):
@@ -233,6 +280,22 @@ class Git:
         return self.run("diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", "-U0",
                         "--src-prefix=a/", "--dst-prefix=b/", *self.pathspec(excludes))
 
+    def grep_index(self, word: str, excludes: Sequence[str]) -> List[Tuple[str, int, str]]:
+        """Whole-word matches of *word* in the staged tree: ``(path, line, text)``."""
+        code, out, err = self._exec(
+            ["grep", "--cached", "-n", "-I", "-w", "-F", "--null", "-e", word,
+             *self.pathspec(excludes)], self.root)
+        if code == 1:
+            return []
+        if code != 0:
+            raise GuardError(f"`git grep {word}` failed: {err.strip()}")
+        hits = []
+        for line in out.splitlines():
+            parts = line.split("\0", 2)
+            if len(parts) == 3 and parts[1].isdigit():
+                hits.append((parts[0], int(parts[1]), parts[2]))
+        return hits
+
     def staged_paths(self, excludes: Sequence[str]) -> List[str]:
         out = self.run("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACM", "-z",
                        *self.pathspec(excludes))
@@ -328,6 +391,207 @@ def describe_secrets(findings: Sequence[Dict[str, Any]], limit: int = 3) -> str:
         parts.append(f"{f['kind']} in {where}" + (f" ({f['preview']})" if f["preview"] else ""))
     more = f"; +{len(findings) - limit} more" if len(findings) > limit else ""
     return "possible secret in the staged change -- " + "; ".join(parts) + more
+
+
+# --------------------------------------------------------------------------- #
+# verification strength: how many tests ran, and does --verify match CI?
+# --------------------------------------------------------------------------- #
+
+
+def count_tests(output: str) -> Optional[Dict[str, int]]:
+    """Tests run and skipped, summed over every runner summary found; None if none found.
+
+    Understands unittest, pytest, jest, vitest, mocha and cargo test. Skipped tests
+    are included in ``ran``.
+    """
+    text = output.replace("\r\n", "\n")
+    ran = skipped = 0
+    found = False
+    for m in _UNITTEST_RAN.finditer(text):
+        found, ran = True, ran + int(m.group(1))
+    for m in _UNITTEST_SKIPPED.finditer(text):
+        skipped += int(m.group(1))
+    for m in _PYTEST_SUMMARY.finditer(text):
+        found = True
+        for n, kind in _PYTEST_PART.findall(m.group(1)):
+            if not kind.startswith("error"):
+                ran += int(n)
+            if kind == "skipped":
+                skipped += int(n)
+    for m in _JEST_SUMMARY.finditer(text):
+        found, ran = True, ran + int(m.group(2))
+        skipped += sum(int(n) for n in _SKIPPED_PART.findall(m.group(1)))
+    for m in _VITEST_SUMMARY.finditer(text):
+        found, ran = True, ran + int(m.group(2))
+        skipped += sum(int(n) for n in _SKIPPED_PART.findall(m.group(1)))
+    for m in _CARGO_SUMMARY.finditer(text):
+        found = True
+        ran += sum(int(n) for n in m.groups())
+        skipped += int(m.group(3))
+    for n, kind in _MOCHA_PART.findall(text):
+        found, ran = True, ran + int(n)
+        if kind == "pending":
+            skipped += int(n)
+    return {"ran": ran, "skipped": skipped} if found else None
+
+
+def command_tools(command: str) -> List[str]:
+    return [name for name, pattern in _TOOL_KEYS if pattern.search(command)]
+
+
+def ci_commands(root: Path) -> List[str]:
+    """Shell lines from GitHub Actions ``run:`` steps (inline and block scalars)."""
+    commands: List[str] = []
+    workflows = root / ".github" / "workflows"
+    files = sorted(workflows.glob("*.y*ml")) if workflows.is_dir() else []
+    for path in files:
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        i = 0
+        while i < len(lines):
+            match = _RUN_LINE.match(lines[i])
+            i += 1
+            if not match:
+                continue
+            indent, value = len(match.group(1)), match.group(2)
+            if value and value[0] not in "|>":
+                commands.append(value)
+                continue
+            while i < len(lines) and (not lines[i].strip()
+                                      or len(lines[i]) - len(lines[i].lstrip()) > indent):
+                if lines[i].strip():
+                    commands.append(lines[i].strip())
+                i += 1
+    return commands
+
+
+def verification_warnings(verify: str, counts: Optional[Dict[str, int]], root: Path) -> List[str]:
+    """Reasons the verification command may be too weak to trust a green step."""
+    warnings: List[str] = []
+    if counts is None:
+        warnings.append(
+            "no test summary found in the verification output: if the command does not "
+            "run tests, a step that breaks behaviour can still pass")
+    elif counts["ran"] == 0:
+        warnings.append("the verification command ran 0 tests: only a crash or a build "
+                        "error can make a step fail")
+    elif counts["skipped"]:
+        warnings.append(
+            f"{counts['skipped']} test(s) were skipped in the baseline; skipped tests cannot "
+            "catch breakage -- install what they need or run them some other way")
+    used = set(command_tools(verify))
+    missing = sorted({tool for line in ci_commands(root) for tool in command_tools(line)} - used)
+    if missing:
+        warnings.append(
+            f"CI runs {', '.join(missing)} but the verification command does not; a step can "
+            "pass here and still break CI -- make --verify at least as strict as CI")
+    return warnings
+
+
+def test_count_problem(expected: Optional[Dict[str, int]],
+                       counts: Optional[Dict[str, int]]) -> Optional[str]:
+    """Why a green run is not trustworthy compared with the last green run, if it is not."""
+    if not expected:
+        return None
+    if counts is None:
+        return (f"no test summary in the verification output (the last green run ran "
+                f"{expected['ran']} tests); the change may have broken test discovery")
+    if counts["ran"] < expected["ran"]:
+        return (f"verification ran fewer tests than before ({counts['ran']} < {expected['ran']}); "
+                "the change removed or disabled tests")
+    if counts["skipped"] > expected["skipped"]:
+        return (f"more tests were skipped than before ({counts['skipped']} > {expected['skipped']}); "
+                "the change made tests skip")
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# removed definitions that are still referenced
+# --------------------------------------------------------------------------- #
+
+
+def defined_name(line: str) -> Optional[str]:
+    for pattern in _DEFINITIONS:
+        match = pattern.match(line)
+        if match:
+            return match.group(1)
+    return None
+
+
+def removed_definitions(diff: str) -> List[Dict[str, Any]]:
+    """Definitions deleted by a ``-U0`` diff and not re-added anywhere in it."""
+    removed: List[Dict[str, Any]] = []
+    added = set()
+    old_path: Optional[str] = None
+    in_header = False
+    old_line = 0
+    for raw in diff.splitlines():
+        if raw.startswith("diff --git "):
+            in_header, old_path = True, None
+            continue
+        if in_header:
+            if raw.startswith("--- "):
+                path = raw[4:].strip().strip('"')
+                old_path = path[2:] if path.startswith("a/") else None
+            elif raw.startswith("@@"):
+                in_header = False
+                match = _HUNK_OLD.match(raw)
+                old_line = int(match.group(1)) if match else 0
+            continue
+        if raw.startswith("@@"):
+            match = _HUNK_OLD.match(raw)
+            old_line = int(match.group(1)) if match else 0
+            continue
+        if raw.startswith("+"):
+            name = defined_name(raw[1:])
+            if name:
+                added.add(name)
+        elif raw.startswith("-"):
+            name = defined_name(raw[1:])
+            if name and old_path:
+                removed.append({"name": name, "path": old_path, "line": old_line})
+            old_line += 1
+    seen = set()
+    result = []
+    for item in removed:
+        name = item["name"]
+        if (name in added or name in seen or len(name) < MIN_NAME_LENGTH
+                or (name.startswith("__") and name.endswith("__"))):
+            continue
+        seen.add(name)
+        result.append(item)
+    return result
+
+
+def find_references(git: Git, diff: str, excludes: Sequence[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """Places in the staged tree that still name a definition this change removed.
+
+    A name that is still *defined* somewhere (moved, or a duplicate was kept) is
+    skipped. Hits in documentation are reported separately: stale docs should not
+    block a step, stale code should.
+    """
+    code_refs: List[Dict[str, Any]] = []
+    doc_refs: List[Dict[str, Any]] = []
+    for item in removed_definitions(diff):
+        name = item["name"]
+        hits = git.grep_index(name, excludes)
+        if any(defined_name(text) == name for _, _, text in hits):
+            continue
+        for path, line, text in hits:
+            ref = {"name": name, "path": path, "line": line, "text": text.strip()[:160]}
+            (doc_refs if path.lower().endswith(DOC_SUFFIXES) else code_refs).append(ref)
+    return {"code": code_refs, "docs": doc_refs}
+
+
+def describe_references(refs: Sequence[Dict[str, Any]], limit: int = 3) -> str:
+    names = sorted({r["name"] for r in refs})
+    where = "; ".join(f"`{r['name']}` in {r['path']}:{r['line']}" for r in refs[:limit])
+    more = f"; +{len(refs) - limit} more" if len(refs) > limit else ""
+    return (f"removed {', '.join(names)} but the name is still used ({where}{more}); "
+            "the tests did not catch it -- check for dynamic use, then drop the candidate "
+            "or re-run with --approved after the user confirms")
 
 
 # --------------------------------------------------------------------------- #
@@ -540,6 +804,13 @@ def _md(text: Any) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ").strip()
 
 
+def _tests_text(counts: Optional[Dict[str, int]]) -> str:
+    if not counts:
+        return "not detected"
+    skipped = f", {counts['skipped']} skipped" if counts["skipped"] else ""
+    return f"{counts['ran']} ran{skipped}"
+
+
 def render_report(git: Git, branch: str, meta: Dict[str, Any], entries: List[Dict[str, Any]],
                   excludes: Sequence[str]) -> Tuple[str, Dict[str, Any]]:
     stats = collect_stats(git, meta, entries, excludes)
@@ -572,7 +843,17 @@ def render_report(git: Git, branch: str, meta: Dict[str, Any], entries: List[Dic
         f"| Base | `{meta.get('base_branch') or 'n/a'}` @ `{short(stats['base_commit'])}` |",
         f"| Verification | {verify_text} |",
         f"| Baseline run | {baseline_text} |",
+        f"| Baseline tests | {_tests_text((baseline or {}).get('tests'))} |",
         "",
+    ]
+    verify_warnings = meta.get("verify_warnings") or []
+    if verify_warnings:
+        out += ["## Verification strength", "",
+                "A step is only as safe as the verification command. At the start of the "
+                "session safecut found:", ""]
+        out += [f"- {_md(w)}" for w in verify_warnings]
+        out.append("")
+    out += [
         "## Summary",
         "",
         "| Metric | Value |",
@@ -603,8 +884,19 @@ def render_report(git: Git, branch: str, meta: Dict[str, Any], entries: List[Dic
                 f"| {n} | `{short(e.get('commit'))}` | {e.get('risk') or '-'} | {label} | "
                 f"{e.get('files_changed', 0)} | +{e.get('insertions', 0)} / -{e.get('deletions', 0)} |"
             )
+        approved = [(n, e) for n, e in enumerate(committed, 1) if e.get("approved_despite")]
+        if approved:
+            out += ["", "Committed with the user's approval although a guard objected:", ""]
+            out += [f"- step {n}: {_md('; '.join(e['approved_despite']))}" for n, e in approved]
     else:
         out.append("_No changes were committed._")
+
+    mentions = [m for e in committed for m in e.get("stale_mentions") or []]
+    if mentions:
+        out += ["", "## Docs that still mention removed code", "",
+                "| Name | Where | Text |", "|---|---|---|"]
+        out += [f"| `{_md(m['name'])}` | `{_md(m['path'])}:{m['line']}` | {_md(m['text'])} |"
+                for m in mentions]
 
     skipped = [e for e in entries if e["status"] in ("REVERTED", "REJECTED", "BLOCKED_SECRET")]
     out += ["", "## Skipped steps", ""]
@@ -720,10 +1012,13 @@ def cmd_init(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
         )
 
     baseline = None
+    warnings: List[str] = []
     if args.verify:
         result = run_verification(args.verify, verify_cwd, args.timeout)
         baseline = _summarize_verification(result, args.tail_lines)
         baseline["passed"] = verification_passed(result)
+        baseline["tests"] = count_tests(result["output"])
+        warnings = verification_warnings(args.verify, baseline["tests"], git.root)
         if not baseline["passed"]:
             raise GuardError(
                 "baseline verification fails on the untouched tree -- fix the build "
@@ -770,6 +1065,10 @@ def cmd_init(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
         }
     elif baseline:
         meta["baseline"] = baseline
+    if baseline:
+        meta["verify_warnings"] = warnings
+        if baseline["tests"]:
+            meta.setdefault("test_counts", {})[args.verify] = baseline["tests"]
     session.save_meta(meta)
     write_report(git, target, session, report, excludes)
 
@@ -781,6 +1080,7 @@ def cmd_init(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
             "base_commit": meta.get("base_commit"),
             "resumed": resumed,
             "baseline": baseline,
+            "warnings": warnings,
             "report": str(report) if report else None,
         },
         EXIT["READY"],
@@ -877,10 +1177,40 @@ def cmd_step(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
 
     if not verification_passed(result):
         return finish("REVERTED", verification_reason(result, args.timeout))
+
+    # Green is only meaningful if the same tests ran, and the tests only vouch for
+    # code they reach: a removed definition that is still named somewhere in code
+    # was most likely live but untested.
+    meta = session.meta()
+    counts = count_tests(result["output"])
+    entry["tests"] = counts
+    overridden: List[str] = []
+    problem = test_count_problem((meta.get("test_counts") or {}).get(args.verify), counts)
+    if problem:
+        if not args.approved:
+            return finish("REJECTED", problem)
+        overridden.append(problem)
+    try:
+        refs = find_references(git, git.staged_diff(excludes), excludes)
+    except GuardError as exc:
+        return finish("REVERTED", f"reference check failed: {exc}")
+    if refs["docs"]:
+        entry["stale_mentions"] = refs["docs"]
+    if refs["code"]:
+        entry["references"] = refs["code"]
+        if not args.approved:
+            return finish("REJECTED", describe_references(refs["code"]))
+        overridden.append(describe_references(refs["code"]))
+    if overridden:
+        entry["approved_despite"] = overridden
+
     try:
         entry["commit"] = git.commit(args.message)
     except GuardError as exc:
         return finish("REVERTED", f"git commit failed (pre-commit hook?): {exc}")
+    if counts:
+        meta.setdefault("test_counts", {})[args.verify] = counts
+        session.save_meta(meta)
     return finish("COMMITTED")
 
 
@@ -943,7 +1273,10 @@ def format_text(result: Dict[str, Any]) -> str:
         if result.get("resumed"):
             lines[0] += "  (resumed)"
         if result.get("baseline"):
-            lines.append(f"  baseline: passed in {result['baseline']['duration_s']}s")
+            baseline = result["baseline"]
+            lines.append(f"  baseline: passed in {baseline['duration_s']}s, "
+                         f"tests: {_tests_text(baseline.get('tests'))}")
+        lines += [f"  warning: {w}" for w in result.get("warnings") or []]
     elif status == "REPORTED":
         stats = result.get("stats") or {}
         lines[0] += f"  {result['path']}"

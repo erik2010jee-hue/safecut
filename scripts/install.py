@@ -106,6 +106,7 @@ def context_block(skill_path: str, claude: bool = False) -> str:
         "3. One candidate at a time: edit it, then",
         f'   `{runner} step --verify "<test command>" -m "prune: ..." --risk <LEVEL> --id <C#>`.',
         "   `COMMITTED` -> next; `REVERTED` -> it was rolled back, record it and move on;",
+        "   `REJECTED` -> a guard objected (e.g. fewer tests ran, removed name still used): read `reason`;",
         "   `BLOCKED_SECRET` -> rolled back because the change adds a likely secret: tell the user.",
         f"4. `{runner} report --files-scanned <N> --candidates <M> --commit` writes `PRUNE_REPORT.md`;",
         "   add `--security \"path:line | pattern | note\"` for each risky pattern found (manual review, HIGH).",
