@@ -51,6 +51,13 @@ in a repo where prune-guard was installed. Over MCP, use the `prune_init`,
    comments that restate code, commented-out code, unused files. Before calling
    anything unused, search for dynamic use: `getattr`/reflection, string-built
    names, registries, decorators, entry points, `__all__` / package exports.
+   **Security Warnings (report only).** Also note hardcoded passwords/tokens/keys,
+   `eval()`/`exec()`, `subprocess` with `shell=True`, `verify=False`,
+   `pickle.loads` / `yaml.load` without `SafeLoader`, and SQL built by string
+   concatenation. **Never change these automatically** and never put them in the
+   plan; list them separately (location, pattern, note — never a secret's value)
+   and pass each to the report with `--security`, where they appear as `HIGH`
+   under `Security Warnings (Manual Review)`.
 4. **Plan with risk levels** — present a table (ID, risk, file, change,
    evidence) and **wait for the user's approval**:
    - `LOW` — mechanical, cannot change behaviour;
@@ -61,8 +68,11 @@ in a repo where prune-guard was installed. Over MCP, use the `prune_init`,
    `python <runner> step --verify "<cmd>" --message "prune: …" --risk <LEVEL> --id <C#>`
    (`--approved` only for user-approved HIGH items). Read `status`:
    `COMMITTED` → next; `REVERTED` → note the reason, move on, never fix forward;
-   `REJECTED` → split the change or ask; `ERROR` → stop and report.
+   `REJECTED` → split the change or ask; `BLOCKED_SECRET` → the change added a
+   likely secret and was rolled back: tell the user, don't retry;
+   `ERROR` → stop and report.
 6. **Report.** `python <runner> report --files-scanned <N> --candidates <M> --commit`
+   (plus `--security "path:line | pattern | note"` per warning)
    writes and commits `PRUNE_REPORT.md`. Summarize for the user. Never push or merge.
 
 ### Hard rules

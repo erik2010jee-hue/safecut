@@ -73,6 +73,13 @@ class ArgumentBuilderTests(unittest.TestCase):
         with self.assertRaises(prune_tools.ToolInputError):
             prune_tools.build_report_args(files_scanned=-3)
 
+    def test_report_args_with_security_warnings(self):
+        warning = "app/db.py:42 | SQL string concatenation | user input"
+        self.assertEqual(prune_tools.build_report_args(security_warnings=[warning]),
+                         ["report", "--security", warning])
+        with self.assertRaises(prune_tools.ToolInputError):
+            prune_tools.build_report_args(security_warnings=["no separator"])
+
     def test_bad_input_returns_structured_error(self):
         for result in (
             prune_tools.prune_init("relative/path", "pytest"),

@@ -13,7 +13,7 @@ verify, commit, roll back and report. All logic lives in ``prune_tools.py``
 
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import prune_tools  # noqa: E402
@@ -61,20 +61,27 @@ def create_server() -> Any:
         HIGH; HIGH needs `approved=true`, which you may set only after the user
         explicitly approved that item. Status: COMMITTED, REVERTED (rolled
         back -- read `reason`, move on), REJECTED (rolled back by a guard),
-        NO_CHANGES or ERROR (nothing touched).
+        BLOCKED_SECRET (rolled back: the change adds something that looks like
+        a secret -- tell the user, do not retry), NO_CHANGES or ERROR (nothing
+        touched).
         """
         return prune_tools.prune_step(repo, verify, message, risk, candidate_id, note, approved,
                                       verify_cwd, timeout_s, max_files)
 
     @server.tool()
     def prune_report(repo: str, files_scanned: Optional[int] = None,
-                     candidates: Optional[int] = None, commit: bool = False) -> Dict[str, Any]:
+                     candidates: Optional[int] = None, commit: bool = False,
+                     security_warnings: Optional[List[str]] = None) -> Dict[str, Any]:
         """Render PRUNE_REPORT.md for the current prune/ branch of `repo`.
 
         Pass the number of files audited and plan candidates; `commit=true`
-        also commits the report on the prune branch.
+        also commits the report on the prune branch. `security_warnings` lists
+        risky patterns found in the audit and left untouched, each as
+        "path:line | pattern | note" (eval/exec, shell=True, verify=False,
+        pickle.loads, yaml.load without SafeLoader, SQL concatenation,
+        hardcoded credentials); they are reported as HIGH for manual review.
         """
-        return prune_tools.prune_report(repo, files_scanned, candidates, commit)
+        return prune_tools.prune_report(repo, files_scanned, candidates, commit, security_warnings)
 
     @server.prompt()
     def prune_guard_workflow() -> str:

@@ -37,6 +37,11 @@ PHASE 1 — READ-ONLY AUDIT
   names built from strings (f"handler_{x}", obj[name]), registries,
   decorators, routes, entry points, config files, `__all__` / package exports.
   If dynamic use is possible, drop the candidate or mark it HIGH and say why.
+- Security check (report only, NEVER change these): hardcoded passwords,
+  tokens or keys; eval()/exec(); subprocess with shell=True; verify=False;
+  pickle.loads / yaml.load without SafeLoader; SQL built by string
+  concatenation or formatting. Never put them in the cleanup plan. For a
+  hardcoded secret give its location only, never repeat the value.
 
 PHASE 2 — PLAN (then STOP and wait)
 Show one table, ordered LOW → MEDIUM → HIGH:
@@ -47,6 +52,8 @@ Risk levels:
 - HIGH: public API (exports, CLI flags, routes, config keys, serialized
   formats), dynamic dispatch, or you are not sure. Needs my explicit approval
   per item.
+Below it, a separate list "Security Warnings (Manual Review)":
+| Risk | Location | Pattern | Note |   (Risk is always HIGH)
 Also tell me how many files you audited. Then ask which items I approve.
 Do nothing else until I answer.
 
@@ -85,6 +92,9 @@ When the plan is done (or I say "report"), produce PRUNE_REPORT.md:
 | # | ID | Risk | Change | Files |
 ## Skipped steps
 | # | ID | Risk | Change | Reason |
+## Security Warnings (Manual Review)
+| # | Risk | Location | Pattern | Note |
+(every row is HIGH; these were reported, not changed)
 ## Left alone on purpose
 (HIGH items not approved, things that looked dead but are used dynamically, …)
 

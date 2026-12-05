@@ -84,6 +84,26 @@ direct calls:
 If any of these could reach the symbol, either drop the candidate or raise its
 risk to **HIGH** and say why.
 
+### Security warnings (report only — never fix)
+
+While reading the code, also note these risky patterns:
+
+| Pattern | Examples |
+|---|---|
+| Hardcoded credentials | `password = "..."`, `API_KEY = "sk-..."`, tokens or private keys in source/config |
+| Code execution | `eval(...)`, `exec(...)` on anything that is not a constant |
+| Shell injection | `subprocess.*(..., shell=True)`, `os.system(...)` with built strings |
+| Disabled TLS checks | `verify=False`, `ssl._create_unverified_context`, `rejectUnauthorized: false` |
+| Unsafe deserialization | `pickle.loads` / `pickle.load`, `yaml.load` without `SafeLoader` (use `yaml.safe_load`) |
+| SQL built from strings | `"SELECT ... " + x`, f-strings or `%` formatting passed to `execute(...)` |
+
+**Do not change them** — not even as part of a cleanup candidate, and never
+put them in the plan. A "fix" changes behaviour and needs a human decision.
+List them for the user under a separate **Security Warnings (Manual Review)**
+heading after the plan table (location, pattern, one-line note), and pass each
+one to the report in Phase 4. When a hardcoded secret is involved, quote only
+its location, never the value.
+
 ### Risk levels
 
 - **LOW** — local, mechanical, cannot change behaviour (unused import, restating comment).
@@ -134,6 +154,11 @@ For each approved candidate, in plan order:
    - `REJECTED` — a guard refused it (too many files, or HIGH without
      `--approved`); the tree was rolled back. Split the change into smaller
      candidates, or ask the user about the HIGH item.
+   - `BLOCKED_SECRET` — the staged change adds something that looks like a
+     secret (private key, cloud/API token, a `.env` file); the runner rolled it
+     back and the journal holds only a masked preview. Tell the user the
+     `reason` (location and kind) and move on. Do not retry, do not try to
+     "clean" the secret yourself, never print the full value.
    - `NO_CHANGES` — your edit did not change anything; check the file.
    - `ERROR` — a precondition failed and nothing was touched. Stop and report.
 4. Before the next candidate, re-check that it still makes sense: an earlier
@@ -154,12 +179,15 @@ Hard rules for the loop:
 ## Phase 4 — Report
 
 ```bash
-python $RUNNER report --files-scanned <N> --candidates <M> --commit
+python $RUNNER report --files-scanned <N> --candidates <M> --commit \
+    --security "app/db.py:42 | SQL built by string concatenation | query uses user input"
 ```
 
 This renders `PRUNE_REPORT.md` (files audited, steps attempted, commits, lines
-removed/added, every skipped step with its reason and output) and commits it on
-the prune branch. Optionally write a short `notes.md` (what you deliberately
+removed/added, every skipped step with its reason and output, and a
+**Security Warnings (Manual Review)** section where each `--security` item is
+marked `HIGH`) and commits it on the prune branch. Repeat `--security` once per
+warning; omit it if you found none. Optionally write a short `notes.md` (what you deliberately
 left alone and why, HIGH items awaiting a decision) and pass `--notes notes.md`
 — keep that file outside the repo or delete it after.
 

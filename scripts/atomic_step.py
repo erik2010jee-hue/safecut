@@ -17,10 +17,14 @@ Exit codes
   3  NO_CHANGES   there was nothing to verify
   4  REJECTED     a guard refused the change (too many files, unapproved HIGH
                   risk); the change was rolled back
+  5  BLOCKED_SECRET  the staged diff adds something that looks like a secret
+                  (private key, API token, .env file); nothing was committed
+                  and the change was rolled back
 
 Every ``step`` that gets past its preconditions ends with a clean working tree.
 The session journal lives in ``.git/prune-guard/<branch>/`` so it is never
-committed and never removed by ``git clean``.
+committed and never removed by ``git clean``. The runner only works inside a
+git work tree and never writes outside the repository root.
 
 Only the Python 3.8+ standard library is used.
 """
@@ -57,9 +61,29 @@ EXIT = {
     "ERROR": 2,
     "NO_CHANGES": 3,
     "REJECTED": 4,
+    "BLOCKED_SECRET": 5,
 }
 
 Change = Tuple[str, str]  # (porcelain XY status, repo-relative path)
+
+# Conservative, high-signal patterns: a false negative is possible, a noisy
+# false positive would block legitimate cleanups.
+SECRET_PATTERNS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
+    ("private key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")),
+    ("AWS access key ID", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("AWS secret access key",
+     re.compile(r"(?i)aws_secret_access_key\s*[:=]\s*['\"]?[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])")),
+    ("GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})")),
+    ("Anthropic API key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}")),
+    ("OpenAI API key",
+     re.compile(r"\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{20,}")),
+    ("Slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
+    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}")),
+    ("Stripe live key", re.compile(r"\b[rs]k_live_[0-9A-Za-z]{20,}")),
+)
+_ENV_FILE = re.compile(r"(?:^|/)\.env(?:\.[^/]+)?$")
+_ENV_TEMPLATE = re.compile(r"\.(?:example|sample|template|dist|defaults?)$")
+_HUNK = re.compile(r"^@@ -\S+ \+(\d+)")
 
 
 class GuardError(Exception):
@@ -108,9 +132,12 @@ class Git:
     """Thin wrapper around the git CLI. Every command runs from the repository root."""
 
     def __init__(self, start: Path) -> None:
+        code, out, err = self._exec(["rev-parse", "--is-inside-work-tree"], start)
+        if code != 0 or out.strip() != "true":
+            raise GuardError(f"not inside a git work tree: {err.strip() or start}")
         code, out, err = self._exec(["rev-parse", "--show-toplevel"], start)
-        if code != 0:
-            raise GuardError(f"not inside a git repository: {err.strip() or start}")
+        if code != 0 or not out.strip():
+            raise GuardError(f"cannot determine the repository root: {err.strip() or start}")
         self.root = Path(out.strip()).resolve()
         git_dir = Path(self.run("rev-parse", "--absolute-git-dir").strip())
         self.state_root = git_dir / "prune-guard"
@@ -201,6 +228,16 @@ class Git:
             )
         return rows
 
+    def staged_diff(self, excludes: Sequence[str]) -> str:
+        """The staged patch with fixed ``a/``/``b/`` prefixes and no context lines."""
+        return self.run("diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", "-U0",
+                        "--src-prefix=a/", "--dst-prefix=b/", *self.pathspec(excludes))
+
+    def staged_paths(self, excludes: Sequence[str]) -> List[str]:
+        out = self.run("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACM", "-z",
+                       *self.pathspec(excludes))
+        return [p for p in out.split("\0") if p]
+
     # -- mutations ---------------------------------------------------------- #
 
     def stage_all(self, excludes: Sequence[str]) -> None:
@@ -223,6 +260,74 @@ class Git:
             for path, data in saved.items():
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
+
+
+# --------------------------------------------------------------------------- #
+# secret scanning
+# --------------------------------------------------------------------------- #
+
+
+def mask_secret(value: str) -> str:
+    """Enough to recognise the finding, never enough to use it."""
+    return f"{value[:4]}... ({len(value)} chars)"
+
+
+def _diff_path(header: str) -> Optional[str]:
+    path = header[4:].strip()
+    if path.startswith('"') and path.endswith('"'):
+        path = path[1:-1]
+    return path[2:] if path.startswith("b/") else None  # None for /dev/null
+
+
+def find_secrets(diff: str, paths: Sequence[str] = ()) -> List[Dict[str, Any]]:
+    """Secrets in the *added* lines of a unified diff, plus ``.env`` files among *paths*.
+
+    Removed lines are ignored: deleting a leaked secret is exactly what should happen.
+    """
+    findings: List[Dict[str, Any]] = []
+    for path in paths:
+        if _ENV_FILE.search(path) and not _ENV_TEMPLATE.search(path):
+            findings.append({"path": path, "line": None, "kind": ".env file", "preview": None})
+
+    current: Optional[str] = None
+    in_header = False
+    line_no = 0
+    for raw in diff.splitlines():
+        if raw.startswith("diff --git "):
+            in_header, current = True, None
+            continue
+        if in_header:
+            if raw.startswith("+++ "):
+                current = _diff_path(raw)
+            elif raw.startswith("@@"):
+                in_header = False
+                match = _HUNK.match(raw)
+                line_no = int(match.group(1)) if match else 0
+            continue
+        if raw.startswith("@@"):
+            match = _HUNK.match(raw)
+            line_no = int(match.group(1)) if match else 0
+            continue
+        if not raw.startswith("+") or current is None:
+            continue
+        text = raw[1:]
+        for kind, pattern in SECRET_PATTERNS:
+            match = pattern.search(text)
+            if match:
+                findings.append({"path": current, "line": line_no, "kind": kind,
+                                 "preview": mask_secret(match.group(0))})
+                break
+        line_no += 1
+    return findings
+
+
+def describe_secrets(findings: Sequence[Dict[str, Any]], limit: int = 3) -> str:
+    parts = []
+    for f in findings[:limit]:
+        where = f"{f['path']}:{f['line']}" if f["line"] else f["path"]
+        parts.append(f"{f['kind']} in {where}" + (f" ({f['preview']})" if f["preview"] else ""))
+    more = f"; +{len(findings) - limit} more" if len(findings) > limit else ""
+    return "possible secret in the staged change -- " + "; ".join(parts) + more
 
 
 # --------------------------------------------------------------------------- #
@@ -351,12 +456,27 @@ def verification_reason(result: Dict[str, Any], timeout: float) -> str:
 
 
 def resolve_report(git: Git, value: Optional[str]) -> Optional[Path]:
+    """The report path, relative to the repo root; it must stay inside the work tree."""
     if not value or value.lower() == "none":
         return None
     path = Path(value)
     if not path.is_absolute():
         path = git.root / path
-    return path.resolve()
+    path = path.resolve()  # follows symlinks, so a link pointing outside is caught too
+    rel = repo_relative(git, path)
+    if rel is None or rel == "." or rel == ".git" or rel.startswith(".git/"):
+        raise GuardError(f"report path must be a file inside the repository work tree: {value!r}")
+    return path
+
+
+def resolve_verify_cwd(git: Git, value: str) -> Path:
+    """Directory for the verification command; it must be inside the repository."""
+    path = Path(value).resolve()
+    if repo_relative(git, path) is None:
+        raise GuardError(f"--cwd must be inside the repository ({git.root}): {value!r}")
+    if not path.is_dir():
+        raise GuardError(f"--cwd is not a directory: {value!r}")
+    return path
 
 
 def repo_relative(git: Git, path: Optional[Path]) -> Optional[str]:
@@ -407,6 +527,8 @@ def collect_stats(
         "committed": by_status.get("COMMITTED", 0),
         "reverted": by_status.get("REVERTED", 0),
         "rejected": by_status.get("REJECTED", 0),
+        "blocked_secret": by_status.get("BLOCKED_SECRET", 0),
+        "security_warnings": len(meta.get("security_warnings") or []),
         "files_changed": len(rows),
         "lines_removed": removed,
         "lines_added": added,
@@ -461,6 +583,8 @@ def render_report(git: Git, branch: str, meta: Dict[str, Any], entries: List[Dic
         f"| Committed | {stats['committed']} |",
         f"| Reverted (verification failed) | {stats['reverted']} |",
         f"| Rejected by guards | {stats['rejected']} |",
+        f"| Blocked (possible secret) | {stats['blocked_secret']} |",
+        f"| Security warnings (manual review) | {stats['security_warnings']} |",
         f"| Files changed | {stats['files_changed']} |",
         f"| Lines removed | {stats['lines_removed']} |",
         f"| Lines added | {stats['lines_added']} |",
@@ -482,7 +606,7 @@ def render_report(git: Git, branch: str, meta: Dict[str, Any], entries: List[Dic
     else:
         out.append("_No changes were committed._")
 
-    skipped = [e for e in entries if e["status"] in ("REVERTED", "REJECTED")]
+    skipped = [e for e in entries if e["status"] in ("REVERTED", "REJECTED", "BLOCKED_SECRET")]
     out += ["", "## Skipped steps", ""]
     if skipped:
         out += ["| # | Status | Risk | Change | Reason |", "|---:|---|---|---|---|"]
@@ -507,6 +631,22 @@ def render_report(git: Git, branch: str, meta: Dict[str, Any], entries: List[Dic
             ]
     else:
         out.append("_Nothing was skipped._")
+
+    out += ["", "## Security Warnings (Manual Review)", ""]
+    warnings = meta.get("security_warnings") or []
+    if warnings:
+        out += [
+            "Risky patterns found during the audit. prune-guard did **not** change them;",
+            "fixing them can alter behaviour, so each one needs a human decision.",
+            "",
+            "| # | Risk | Location | Pattern | Note |",
+            "|---:|---|---|---|---|",
+        ]
+        for n, w in enumerate(warnings, 1):
+            out.append(f"| {n} | HIGH | `{_md(w['location'])}` | {_md(w['pattern'])} | "
+                       f"{_md(w.get('note') or '')} |")
+    else:
+        out.append("_No security warnings were recorded for this session._")
 
     notes = meta.get("notes")
     if notes:
@@ -568,6 +708,7 @@ def cmd_init(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
     git = Git(Path.cwd())
     head = _require_repo_ready(git)
     report = resolve_report(git, args.report)
+    verify_cwd = resolve_verify_cwd(git, args.cwd)
     excludes = protected_paths(git, report)
 
     dirty = git.changes(excludes)
@@ -580,7 +721,7 @@ def cmd_init(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
 
     baseline = None
     if args.verify:
-        result = run_verification(args.verify, Path(args.cwd).resolve(), args.timeout)
+        result = run_verification(args.verify, verify_cwd, args.timeout)
         baseline = _summarize_verification(result, args.tail_lines)
         baseline["passed"] = verification_passed(result)
         if not baseline["passed"]:
@@ -659,6 +800,7 @@ def cmd_step(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
         )
 
     report = resolve_report(git, args.report)
+    verify_cwd = resolve_verify_cwd(git, args.cwd)
     excludes = protected_paths(git, report)
     preserve = [report] if report else []
     session = Session(git, branch)
@@ -704,19 +846,34 @@ def cmd_step(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
             f"change touches {len(changes)} files (limit {args.max_files}); split it into smaller steps",
         )
 
-    result = run_verification(args.verify, Path(args.cwd).resolve(), args.timeout)
-    entry["verify"] = _summarize_verification(result, args.tail_lines)
+    def stage_and_scan(when: str) -> Optional[Tuple[Dict[str, Any], int]]:
+        """Stage everything and record diff stats; a finished BLOCKED/REVERTED result, or None."""
+        try:
+            git.stage_all(excludes)
+            rows = git.numstat("--cached", excludes=excludes)
+            secrets = find_secrets(git.staged_diff(excludes), git.staged_paths(excludes))
+        except GuardError as exc:
+            return finish("REVERTED", f"staging failed: {exc}")
+        entry.update(
+            files_changed=len(rows),
+            insertions=sum(r["added"] for r in rows),
+            deletions=sum(r["deleted"] for r in rows),
+        )
+        if not secrets:
+            return None
+        entry["secrets"] = secrets  # masked previews only
+        return finish("BLOCKED_SECRET", describe_secrets(secrets) + when)
 
-    try:
-        git.stage_all(excludes)
-        rows = git.numstat("--cached", excludes=excludes)
-    except GuardError as exc:
-        return finish("REVERTED", f"staging failed: {exc}")
-    entry.update(
-        files_changed=len(rows),
-        insertions=sum(r["added"] for r in rows),
-        deletions=sum(r["deleted"] for r in rows),
-    )
+    # Scan before verification (cheap; a secret never waits for the test suite) and
+    # again after it, because the verification command can create files as well.
+    stopped = stage_and_scan("")
+    if stopped:
+        return stopped
+    result = run_verification(args.verify, verify_cwd, args.timeout)
+    entry["verify"] = _summarize_verification(result, args.tail_lines)
+    stopped = stage_and_scan(" (created during verification)")
+    if stopped:
+        return stopped
 
     if not verification_passed(result):
         return finish("REVERTED", verification_reason(result, args.timeout))
@@ -725,6 +882,14 @@ def cmd_step(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
     except GuardError as exc:
         return finish("REVERTED", f"git commit failed (pre-commit hook?): {exc}")
     return finish("COMMITTED")
+
+
+def parse_security_warning(raw: str) -> Dict[str, str]:
+    """``"path:line | pattern | note"`` -> dict; the note is optional."""
+    parts = [part.strip() for part in raw.split("|", 2)]
+    if len(parts) < 2 or not parts[0] or not parts[1]:
+        raise GuardError(f"--security expects 'LOCATION | PATTERN [| NOTE]', got {raw!r}")
+    return {"location": parts[0], "pattern": parts[1], "note": parts[2] if len(parts) > 2 else ""}
 
 
 def cmd_report(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
@@ -740,6 +905,8 @@ def cmd_report(args: argparse.Namespace) -> Tuple[Dict[str, Any], int]:
         meta["candidates"] = args.candidates
     if args.notes:
         meta["notes"] = Path(args.notes).read_text(encoding="utf-8")
+    if args.security:
+        meta["security_warnings"] = [parse_security_warning(raw) for raw in args.security]
     session.save_meta(meta)
 
     report = resolve_report(git, args.out)
@@ -858,6 +1025,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_report.add_argument("--files-scanned", type=int, help="number of files audited")
     p_report.add_argument("--candidates", type=int, help="number of candidates in the plan")
     p_report.add_argument("--notes", help="markdown file appended as a Notes section")
+    p_report.add_argument("--security", action="append", metavar="'LOCATION | PATTERN [| NOTE]'",
+                          help="risky pattern for manual review, e.g. "
+                               "\"app/db.py:42 | SQL built by string concatenation | user input\"; "
+                               "repeatable, replaces the previous list")
     p_report.add_argument("--branch", help="session branch (default: current branch)")
     p_report.add_argument("--commit", action="store_true", help="commit the report file")
     p_report.add_argument("--commit-message", default="prune: add PRUNE_REPORT.md")

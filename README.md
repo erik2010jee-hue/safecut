@@ -202,6 +202,7 @@ python scripts/atomic_step.py report --files-scanned 42 --candidates 11 --commit
 | `ERROR` | 2 | precondition failed (not on a `prune/` branch, no git identity, …) | **untouched** |
 | `NO_CHANGES` | 3 | nothing to verify | clean |
 | `REJECTED` | 4 | guard refused: too many files, or `HIGH` risk without `--approved` | clean (rolled back) |
+| `BLOCKED_SECRET` | 5 | the staged change adds a likely secret (private key, API token, `.env` file) | clean (rolled back) |
 
 Output is JSON by default (`--format text` for humans):
 
@@ -231,6 +232,10 @@ Useful options for `step`:
 | `--risk`, `--id`, `--note` | – | recorded in the journal and the report |
 | `--approved` | off | required for `--risk HIGH` |
 | `--report PATH` | `PRUNE_REPORT.md` | re-rendered after every step; `none` disables |
+
+`report` also takes `--security "path:line | pattern | note"` (repeatable): risky
+code the audit found and deliberately left alone, listed as `HIGH` under
+**Security Warnings (Manual Review)**.
 
 ## MCP server (optional)
 
@@ -365,6 +370,36 @@ to remember — whichever agent it is, and whether it calls the CLI or MCP:
 | LOW | unused imports, restating comments, `if False:` blocks | applied after plan approval |
 | MEDIUM | deleting private functions, merging duplicate helpers, inlining wrappers | applied after plan approval |
 | HIGH | anything public (`__all__`, exports, CLI flags, routes, config keys), dynamic dispatch, serialization | needs explicit per-item approval → `--approved` |
+
+## Security Model
+
+What prune-guard protects against, and what it does not:
+
+- **A broken build.** Every change is verified before it is committed; a
+  failure is rolled back. This is only as strong as your verification command.
+- **Leaking secrets in a cleanup commit.** Before committing, the runner scans
+  the lines a step *adds* (and the files it adds) for private keys, AWS,
+  GitHub, OpenAI, Anthropic, Slack, Google and Stripe token formats, and for
+  `.env` files (`.env.example` and similar templates are allowed). On a hit the
+  step is rolled back with `BLOCKED_SECRET`; the journal and report keep only a
+  masked preview. It is a regex safety net, not a secret scanner: it does not
+  scan history or existing code, and it will miss formats it does not know. Use
+  gitleaks or trufflehog for that.
+- **Dangerous patterns** (`eval`/`exec`, `shell=True`, `verify=False`,
+  `pickle.loads`, `yaml.load` without `SafeLoader`, SQL string building,
+  hardcoded credentials) are **reported, never auto-fixed**: the agent lists
+  them as `HIGH` under *Security Warnings (Manual Review)*. Spotting them is up
+  to the agent's audit, so the list is best-effort.
+- **Staying inside the repository.** The runner refuses to run outside a git
+  work tree, and rejects a `--report` path or `--cwd` that resolves outside the
+  repository root (or into `.git`). Rollback uses `git reset --hard` and
+  `git clean -fd`, which only touch the repository.
+
+> [!WARNING]
+> `--verify` runs an arbitrary shell command, and test suites execute the
+> project's code. Do not run prune-guard (or its tests) on a repository you do
+> not trust without reading what that command will execute first — ideally in a
+> container or VM.
 
 ## Limitations
 

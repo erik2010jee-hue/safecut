@@ -105,10 +105,14 @@ def context_block(skill_path: str, claude: bool = False) -> str:
         "2. Read-only audit, then a plan with LOW / MEDIUM / HIGH risk. Wait for the user's approval.",
         "3. One candidate at a time: edit it, then",
         f'   `{runner} step --verify "<test command>" -m "prune: ..." --risk <LEVEL> --id <C#>`.',
-        "   `COMMITTED` -> next; `REVERTED` -> it was rolled back, record it and move on.",
-        f"4. `{runner} report --files-scanned <N> --candidates <M> --commit` writes `PRUNE_REPORT.md`.",
+        "   `COMMITTED` -> next; `REVERTED` -> it was rolled back, record it and move on;",
+        "   `BLOCKED_SECRET` -> rolled back because the change adds a likely secret: tell the user.",
+        f"4. `{runner} report --files-scanned <N> --candidates <M> --commit` writes `PRUNE_REPORT.md`;",
+        "   add `--security \"path:line | pattern | note\"` for each risky pattern found (manual review, HIGH).",
         "",
         "Never batch edits, never edit tests to make a step pass, never push or merge.",
+        "Never auto-fix security smells (eval/exec, shell=True, verify=False, pickle/yaml loads,",
+        "SQL string building, hardcoded credentials): only report them.",
         BLOCK_END,
     ]
     return "\n".join(lines) + "\n"

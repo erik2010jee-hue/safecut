@@ -106,7 +106,8 @@ def build_step_args(verify: str, message: str, risk: Optional[str] = None,
 
 
 def build_report_args(files_scanned: Optional[int] = None, candidates: Optional[int] = None,
-                      commit: bool = False) -> List[str]:
+                      commit: bool = False,
+                      security_warnings: Optional[List[str]] = None) -> List[str]:
     args = ["report"]
     scanned = _non_negative("files_scanned", files_scanned)
     planned = _non_negative("candidates", candidates)
@@ -114,6 +115,11 @@ def build_report_args(files_scanned: Optional[int] = None, candidates: Optional[
         args += ["--files-scanned", str(scanned)]
     if planned is not None:
         args += ["--candidates", str(planned)]
+    for warning in security_warnings or []:
+        if not isinstance(warning, str) or "|" not in warning:
+            raise ToolInputError("security_warnings items must look like "
+                                 "'LOCATION | PATTERN [| NOTE]'")
+        args += ["--security", warning]
     if commit:
         args.append("--commit")
     return args
@@ -177,10 +183,10 @@ def prune_step(repo: str, verify: str, message: str, risk: Optional[str] = None,
 
 
 def prune_report(repo: str, files_scanned: Optional[int] = None, candidates: Optional[int] = None,
-                 commit: bool = False) -> Result:
+                 commit: bool = False, security_warnings: Optional[List[str]] = None) -> Result:
     try:
         path = _repo(repo)
-        args = build_report_args(files_scanned, candidates, commit)
+        args = build_report_args(files_scanned, candidates, commit, security_warnings)
     except ToolInputError as exc:
         return _error(str(exc))
     return run_runner(path, args)
