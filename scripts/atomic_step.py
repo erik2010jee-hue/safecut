@@ -43,7 +43,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 GIT = os.environ.get("SAFECUT_GIT", "git")
 BRANCH_PREFIX = "prune/"
