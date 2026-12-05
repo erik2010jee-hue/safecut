@@ -4,7 +4,7 @@
 Every change is verified and committed on its own. Every change that breaks
 the build is rolled back automatically — and written down.
 
-[![ci](https://img.shields.io/badge/ci-github%20actions-blue)](.github/workflows/ci.yml)
+[![ci](https://github.com/erik2010jee-hue/prune-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/erik2010jee-hue/prune-guard/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.8%2B-blue)
 ![deps](https://img.shields.io/badge/dependencies-zero-brightgreen)
 ![agents](https://img.shields.io/badge/works%20with-any%20AI%20coding%20agent-8A2BE2)
@@ -104,7 +104,7 @@ that needs a `pip install`.
 ### 1. Watch the guard work (no agent needed)
 
 ```bash
-git clone https://github.com/<you>/prune-guard.git
+git clone https://github.com/erik2010jee-hue/prune-guard.git
 cd prune-guard
 python scripts/run_demo.py
 ```
